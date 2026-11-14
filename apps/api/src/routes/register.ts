@@ -37,7 +37,7 @@ const RegisterBody = z.object({
     .optional(),
   installId: z.string().min(8).max(200).optional(),
   deviceName: z.string().trim().max(120).optional(),
-  childAge: z.number().int().min(1).max(15, "Lighthouse is for ages 6 to 15").optional(),
+  childAge: z.number().int().min(6, "Lighthouse is for ages 6 to 15").max(15, "Lighthouse is for ages 6 to 15").optional(),
 });
 
 function defaultDeviceName(info: { model?: string; manufacturer?: string } | undefined, n: number): string {
@@ -58,6 +58,11 @@ registerRouter.post(
       return res.status(429).json({ ok: false, error: "Too many attempts. Try again later." });
     }
 
+    const rawAge = (req.body ?? {}).childAge;
+    if (typeof rawAge === "number" && (rawAge < 6 || rawAge > 15)) {
+      res.status(400).json({ ok: false, error: "Lighthouse is for ages 6 to 15" });
+      return;
+    }
     const body = RegisterBody.parse(req.body);
     const email = normalizeEmail(body.email);
 

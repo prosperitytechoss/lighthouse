@@ -113,7 +113,9 @@ devicesRouter.post(
   "/age",
   requireDevice,
   ah(async (req, res) => {
-    const { age } = z.object({ age: z.number().int().min(1).max(15, "Lighthouse is for ages 6 to 15") }).parse(req.body);
+    const raw = (req.body ?? {}).age;
+    if (typeof raw === "number" && (raw < 6 || raw > 15)) return res.status(400).json({ ok: false, error: "Lighthouse is for ages 6 to 15" });
+    const { age } = z.object({ age: z.number().int().min(6).max(15) }).parse(req.body);
     await db.update(devices).set({ childAge: age, updatedAt: new Date() }).where(eq(devices.id, req.deviceId!));
     return res.json({ ok: true });
   }),

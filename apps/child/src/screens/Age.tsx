@@ -13,6 +13,7 @@ import { getDeviceToken, setAgeDone } from "../native/session";
 import type { ChildStackParamList } from "../navigation/RootNavigator";
 
 const s = strings.child.age;
+const MIN_AGE = 6;
 const MAX_AGE = 15;
 
 export function Age({ navigation, route }: NativeStackScreenProps<ChildStackParamList, "Age">) {
@@ -28,7 +29,7 @@ export function Age({ navigation, route }: NativeStackScreenProps<ChildStackPara
       toast.error(s.invalid);
       return;
     }
-    if (age > MAX_AGE) {
+    if (age < MIN_AGE || age > MAX_AGE) {
       setTooOld(true);
       return;
     }
