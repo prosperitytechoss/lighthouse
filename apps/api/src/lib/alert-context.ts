@@ -100,13 +100,14 @@ export function isUrgent(category: string, severity: string, ctx: HowContext, co
 
 export const ALWAYS_ELIGIBLE = new Set(["Sextortion", "Grooming", "Self-Harm", "Disappearing Messages"]);
 
-export type Helpline = { name: string; number: string; note: string };
+export type Helpline = { name: string; number: string; note: string; link?: string };
 
 export const HELPLINES: Record<string, Helpline> = {
   ceceYaraChild: { name: "Cece Yara child helpline", number: "0800 800 8001", note: "Free for children" },
   ceceYaraAdult: { name: "Cece Yara", number: "0700 700 7001", note: "For parents and carers" },
   naptip: { name: "NAPTIP", number: "627", note: "Trafficking and exploitation" },
   emergency: { name: "Emergency", number: "112", note: "If your child is in danger now" },
+  mani: { name: "MANI", number: "+234 916 841 7413", note: "WhatsApp, mental health support", link: "https://wa.me/2349168417413" },
 };
 
 export type Guide = { steps: string[]; help: Helpline[] };
@@ -125,7 +126,7 @@ export const GUIDES: Record<string, Guide> = {
   },
   "Self-Harm": {
     steps: ["Talk to them today, somewhere private. Ask directly how they are feeling. Asking does not put the idea in their head.", "Listen more than you speak. Don't promise to keep it secret.", "If they have a plan or are in danger now, stay with them and call 112."],
-    help: [HELPLINES.emergency!],
+    help: [HELPLINES.mani!, HELPLINES.emergency!],
   },
   "Disappearing Messages": {
     steps: ["Ask who sends them view-once photos or videos, without blame.", "Remind them that a screenshot can be taken of anything, and nobody should pressure them for photos.", KEEP_PHONE],

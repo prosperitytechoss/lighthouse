@@ -60,7 +60,7 @@ export type AlertDetails = {
   how: string;
   often: string;
   onPhone: string | null;
-  guide: { steps: string[]; help: { name: string; number: string; note: string }[] };
+  guide: { steps: string[]; help: { name: string; number: string; note: string; link?: string }[] };
   feedback: { useful: string; notUseful: string } | null;
 };
 
@@ -237,7 +237,7 @@ export const detailHtml = (a: UrgentAlert, d: AlertDetails) => {
     .join("");
   const steps = d.guide.steps.map((step) => `<li style="margin:6px 0">${escapeHtml(step)}</li>`).join("");
   const help = d.guide.help
-    .map((h) => `<p style="margin:4px 0;font-size:14px"><b>${escapeHtml(h.name)}</b> <a href="tel:${h.number.replace(/\s/g, "")}" style="color:#0E7FA8;text-decoration:none">${escapeHtml(h.number)}</a> <span style="color:#8E8E93">${escapeHtml(h.note)}</span></p>`)
+    .map((h) => `<p style="margin:4px 0;font-size:14px"><b>${escapeHtml(h.name)}</b> <a href="${h.link ?? `tel:${h.number.replace(/\s/g, "")}`}" style="color:#0E7FA8;text-decoration:none">${escapeHtml(h.number)}</a> <span style="color:#8E8E93">${escapeHtml(h.note)}</span></p>`)
     .join("");
   const feedback = d.feedback
     ? `<p style="margin:20px 0 0;font-size:13px;color:#4A4A4A">Was this alert useful? <a href="${d.feedback.useful}" style="color:#0E7FA8">Yes</a> · <a href="${d.feedback.notUseful}" style="color:#0E7FA8">No</a></p>`

@@ -45,6 +45,7 @@ object OverlayManager {
   private const val FOOTER = "They never see what's on screen."
   private const val TALK = "Talk to someone"
   private const val CHILD_HELPLINE = "08008008001"
+  private const val MANI_WHATSAPP = "https://wa.me/2349168417413"
 
   private const val CONTINUED_MS = 10 * 60 * 1000L
   private val continued = HashMap<String, Long>()
@@ -138,7 +139,12 @@ object OverlayManager {
           PauseChoice.set(pause, PauseChoice.WENT_BACK)
           onExit()
           try {
-            ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:$CHILD_HELPLINE")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            val talk = if (what?.category == "Self-Harm") {
+              android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(MANI_WHATSAPP))
+            } else {
+              android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:$CHILD_HELPLINE"))
+            }
+            ctx.startActivity(talk.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
           } catch (_: Exception) {
           }
           main.postDelayed({ hideInternal(wm) }, 350)
