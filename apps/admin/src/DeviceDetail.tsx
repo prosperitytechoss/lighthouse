@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import * as api from "./api";
 import { type DeviceDetail as Detail } from "./api";
 import { Meta, plain } from "./Events";
+import { WrongReports } from "./pages/Keeper";
 import { ErrBanner, Sev, Spinner, errMsg } from "./ui";
 
 const APP: Record<string, string> = { tiktok: "TikTok", instagram: "Instagram", chrome: "Chrome", snapchat: "Snapchat", roblox: "Roblox", whatsapp: "WhatsApp", x: "X", facebook: "Facebook", messages: "Messages" };
@@ -123,6 +124,10 @@ export function DeviceDetail({ id }: { id: string }) {
           ["Screen detection", s.screenMatched != null ? `${n("screenMatched")} screens recognised, ${n("screenUnmatched")} not${screenDetail(s) ? `. ${screenDetail(s)}` : ""}` : "not reported, app before 0.6.5"],
           ["App", n("engine")],
         ]} />
+      </div>
+      <div className="card" style={{ padding: 14 }}>
+        <h3 style={{ margin: "0 0 8px" }}>"This was wrong" on this phone</h3>
+        <WrongReports deviceId={data.device.id} showPhone={false} />
       </div>
       <div className="card" style={{ padding: 14 }}>
         <h3 style={{ margin: "0 0 8px" }}>Recent alerts on this phone</h3>

@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 
@@ -12,8 +12,9 @@ import {
   requireAdmin,
 } from "../lib/admin-auth";
 import { db } from "../db/client";
-import { accounts, devices } from "../db/schema";
+import { accounts, devices, popupReports } from "../db/schema";
 import { recentEvents } from "../lib/admin-events";
+import { decryptSignalContent } from "../lib/signal-crypto";
 import { buildOverview } from "../lib/admin-overview";
 import { popupStats } from "../lib/popup-stats";
 import { configSummary, setConfig } from "../lib/app-config";
@@ -136,6 +137,42 @@ adminRouter.put(
     await setConfig(patch, req.adminEmail ?? null);
     logger.info(`[admin] config ${Object.keys(patch).join(", ")} changed by ${req.adminEmail}`);
     res.json(await configSummary());
+  }),
+);
+
+adminRouter.get(
+  "/wrong-reports",
+  requireAdmin,
+  ah(async (req, res) => {
+    const q = z.object({ deviceId: z.string().uuid().optional(), limit: z.coerce.number().int().min(1).max(500).default(100) }).parse(req.query);
+    const rows = await db
+      .select({
+        id: popupReports.id,
+        deviceId: popupReports.deviceId,
+        payload: popupReports.payload,
+        channel: popupReports.channel,
+        engine: popupReports.engine,
+        keeperVersion: popupReports.keeperVersion,
+        occurredAt: popupReports.occurredAt,
+        deviceName: devices.name,
+        email: accounts.email,
+      })
+      .from(popupReports)
+      .leftJoin(devices, eq(popupReports.deviceId, devices.id))
+      .leftJoin(accounts, eq(popupReports.accountId, accounts.id))
+      .where(q.deviceId ? eq(popupReports.deviceId, q.deviceId) : undefined)
+      .orderBy(desc(popupReports.occurredAt))
+      .limit(q.limit);
+    const reports = rows.map(({ payload, ...r }) => {
+      let c: { category?: string; severity?: string; app?: string } = {};
+      try {
+        c = decryptSignalContent(payload);
+      } catch {
+        c = {};
+      }
+      return { ...r, category: c.category ?? null, severity: c.severity ?? null, app: c.app ?? null };
+    });
+    res.json({ reports });
   }),
 );
 
