@@ -146,16 +146,18 @@ export type AppConfig = {
   screenContextApps: string[];
   screenSignatures: ScreenSignatures;
   alertFormat: AlertFormat;
+  wrongReportText: WrongReportText;
   updatedBy: string | null;
   updatedAt: string | null;
 };
-export type ConfigPatch = Partial<Pick<AppConfig, "ocrPopups" | "screenContextApps" | "screenSignatures" | "alertFormat">>;
+export type WrongReportText = "full" | "line" | "none";
+export type ConfigPatch = Partial<Pick<AppConfig, "ocrPopups" | "screenContextApps" | "screenSignatures" | "alertFormat" | "wrongReportText">>;
 export const getConfig = () => req<AppConfig>("/admin/config");
 export const setConfig = (patch: ConfigPatch) => req<AppConfig>("/admin/config", { method: "PUT", body: JSON.stringify(patch) });
 export type PopupRow = { engine: string; keeperVersion: string; popups: number; wrong: number; phoneDays: number; phones: number; wentBack: number; continued: number };
 export type PopupPhoneRow = PopupRow & { deviceId: string; name: string | null; email: string | null };
 export type PilotRow = { instant: number; weekly: number; useful: number; notUseful: number };
-export type WrongReport = { id: string; deviceId: string; deviceName: string | null; email: string | null; category: string | null; severity: string | null; app: string | null; channel: string; engine: string | null; keeperVersion: string | null; occurredAt: string };
+export type WrongReport = { id: string; deviceId: string; deviceName: string | null; email: string | null; category: string | null; severity: string | null; app: string | null; channel: string; engine: string | null; keeperVersion: string | null; occurredAt: string; line: string | null; screen: string[] };
 export const wrongReports = (deviceId?: string) => req<{ reports: WrongReport[] }>(`/admin/wrong-reports${deviceId ? `?deviceId=${deviceId}` : ""}`);
 export const popupStats = (days = 30) =>
   req<{ since: string; days: number; byVersion: PopupRow[]; byPhone: PopupPhoneRow[]; pilot: Record<string, PilotRow> }>(`/admin/popups?days=${days}`);

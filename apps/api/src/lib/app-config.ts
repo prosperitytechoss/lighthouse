@@ -6,6 +6,7 @@ import { db } from "../db/client";
 import { appConfig } from "../db/schema";
 
 export type AlertFormat = "context" | "classic" | "ab";
+export type WrongReportText = "full" | "line" | "none";
 export type ScreenSignatures = Record<string, Record<string, string[]>>;
 
 export type ConfigValues = {
@@ -13,9 +14,10 @@ export type ConfigValues = {
   screenContextApps: string[];
   screenSignatures: ScreenSignatures;
   alertFormat: AlertFormat;
+  wrongReportText: WrongReportText;
 };
 
-const DEFAULTS: ConfigValues = { ocrPopups: false, screenContextApps: [], screenSignatures: {}, alertFormat: "context" };
+const DEFAULTS: ConfigValues = { ocrPopups: false, screenContextApps: [], screenSignatures: {}, alertFormat: "context", wrongReportText: "full" };
 const KEYS = Object.keys(DEFAULTS) as (keyof ConfigValues)[];
 
 let cache: { value: ConfigValues; meta: Record<string, { by: string | null; at: Date | null }>; at: number } | null = null;

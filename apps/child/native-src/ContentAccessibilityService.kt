@@ -85,7 +85,7 @@ class ContentAccessibilityService : AccessibilityService() {
     }
     val pauseId = if (pause) PauseChoice.open() else null
     CaptureBuffer.add(pkg, text, "text", pause, ctx, screen, pauseId)
-    if (pause) block(pkg, cls, "text", blockable.mapNotNull { it.second.matched }, pauseId)
+    if (pause) block(pkg, cls, "text", blockable.mapNotNull { it.second.matched }, pauseId, text, parts)
   }
 
   private val passThroughPkgs: Set<String> by lazy {
@@ -105,10 +105,10 @@ class ContentAccessibilityService : AccessibilityService() {
     return pkg in homePkgs || packageManager.getLaunchIntentForPackage(pkg) != null
   }
 
-  fun block(pkg: String, cls: Classification, channel: String, onScreen: List<String> = emptyList(), pauseId: String? = null) {
+  fun block(pkg: String, cls: Classification, channel: String, onScreen: List<String> = emptyList(), pauseId: String? = null, line: String? = null, parts: List<String> = emptyList()) {
     blockedPkg = pkg
     val app = LighthouseRegistry.idForPackage(pkg)
-    val what = app?.let { PopupReports.Shown(cls.category, cls.severity, it, channel, if (channel == "image") null else Keeper.version()) }
+    val what = app?.let { PopupReports.Shown(cls.category, cls.severity, it, channel, if (channel == "image") null else Keeper.version(), line, parts) }
     OverlayManager.show(applicationContext, what, onScreen, pauseId) { performGlobalAction(GLOBAL_ACTION_HOME) }
   }
 

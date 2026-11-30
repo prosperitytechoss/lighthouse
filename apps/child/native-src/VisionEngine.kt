@@ -201,9 +201,10 @@ object VisionEngine {
     if (text.isNotBlank()) {
       if (BuildConfig.DEBUG) Log.d("LH-vision", "ocr ${text.length} chars in ${lastOcrMs}ms: ${LogScrub.scrub(text.take(160))}")
       val hits = LighthouseClassifier.classifyAll(text.split("\n\n"))
-      val trigger = if (ocrPopups && OverlayManager.isEnabled()) {
-        PopupGate.pick("ocr:$currentPkg", hits.filter { LighthouseClassifier.shouldBlock(it.second, OverlayManager.threshold()) && !OverlayManager.wasContinued(it.second.matched) }, System.currentTimeMillis())?.second
+      val picked = if (ocrPopups && OverlayManager.isEnabled()) {
+        PopupGate.pick("ocr:$currentPkg", hits.filter { LighthouseClassifier.shouldBlock(it.second, OverlayManager.threshold()) && !OverlayManager.wasContinued(it.second.matched) }, System.currentTimeMillis())
       } else null
+      val trigger = picked?.second
       (trigger ?: LighthouseClassifier.best(hits)?.second)?.let {
         val meta = LighthouseClassifier.baseMeta(it)
           .put("ocr", "mlkit-text-v2")
@@ -211,7 +212,7 @@ object VisionEngine {
           .put("chars", text.length)
           .put("frameTier", tier.label)
           .put("intervalMs", tier.intervalMs)
-        emit(app, it, "ocr", meta, trigger != null, hits.mapNotNull { h -> h.second.matched })
+        emit(app, it, "ocr", meta, trigger != null, hits.mapNotNull { h -> h.second.matched }, picked?.first, text.split("\n\n"))
       }
     }
 
@@ -240,7 +241,7 @@ object VisionEngine {
 
   private fun r3(v: Float): Double = Math.round(v * 1000) / 1000.0
 
-  private fun emit(app: String, cls: Classification, channel: String, meta: org.json.JSONObject, mayPause: Boolean, onScreen: List<String> = emptyList()) {
+  private fun emit(app: String, cls: Classification, channel: String, meta: org.json.JSONObject, mayPause: Boolean, onScreen: List<String> = emptyList(), line: String? = null, parts: List<String> = emptyList()) {
     val key = "$app|${cls.category}|$channel"
     val now = System.currentTimeMillis()
     val last = recent[key]
@@ -263,7 +264,7 @@ object VisionEngine {
       if (channel == "ocr") textHits++ else imageHits++
       if (BuildConfig.DEBUG) Log.d("LH-vision", "$channel hit ${cls.category}/${cls.severity} in $app")
     }
-    if (pause) service?.block(currentPkg, cls, channel, onScreen, pauseId)
+    if (pause) service?.block(currentPkg, cls, channel, onScreen, pauseId, line, parts)
   }
 
   private fun nextInterval(ctx: Context): Long {

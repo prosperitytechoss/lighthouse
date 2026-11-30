@@ -151,7 +151,10 @@ object OverlayManager {
         },
         onWrong = {
           PauseChoice.set(pause, PauseChoice.REPORTED_WRONG)
-          what?.let { PopupReports.wrong(it) }
+          what?.let {
+            PopupReports.wrong(ctx, it)
+            if (PopupReports.sendsText(ctx)) android.widget.Toast.makeText(ctx, "Sent to Lighthouse so we can fix it.", android.widget.Toast.LENGTH_SHORT).show()
+          }
           markContinued()
           onExit()
           main.postDelayed({ hideInternal(wm) }, 350)

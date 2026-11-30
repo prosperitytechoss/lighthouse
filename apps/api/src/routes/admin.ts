@@ -132,6 +132,7 @@ adminRouter.put(
         screenContextApps: z.array(z.string().max(32)).max(30).optional(),
         screenSignatures: z.record(z.string().max(80), z.record(z.string().max(32), z.array(z.string().max(120)).max(40))).optional(),
         alertFormat: z.enum(["context", "classic", "ab"]).optional(),
+        wrongReportText: z.enum(["full", "line", "none"]).optional(),
       })
       .parse(req.body);
     await setConfig(patch, req.adminEmail ?? null);
@@ -164,13 +165,13 @@ adminRouter.get(
       .orderBy(desc(popupReports.occurredAt))
       .limit(q.limit);
     const reports = rows.map(({ payload, ...r }) => {
-      let c: { category?: string; severity?: string; app?: string } = {};
+      let c: { category?: string; severity?: string; app?: string; line?: string; screen?: string[] } = {};
       try {
         c = decryptSignalContent(payload);
       } catch {
         c = {};
       }
-      return { ...r, category: c.category ?? null, severity: c.severity ?? null, app: c.app ?? null };
+      return { ...r, category: c.category ?? null, severity: c.severity ?? null, app: c.app ?? null, line: c.line ?? null, screen: c.screen ?? [] };
     });
     res.json({ reports });
   }),

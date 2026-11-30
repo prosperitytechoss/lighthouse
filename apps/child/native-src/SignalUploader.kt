@@ -134,6 +134,10 @@ object SignalUploader {
         BackgroundConfig.saveOcrPopups(ctx, o)
         VisionEngine.setOcrPopups(o)
       }
+      if (json.has("wrongReportText")) {
+        val w = json.getString("wrongReportText")
+        if (w == "full" || w == "line" || w == "none") BackgroundConfig.saveWrongReportText(ctx, w)
+      }
       if (json.has("screenSignatures")) ScreenContext.setRemote(json.optJSONObject("screenSignatures"))
       if (json.has("alertThreshold")) {
         val t = json.getString("alertThreshold")

@@ -130,6 +130,8 @@ const PopupReport = z.object({
   engine: z.string().max(32).optional(),
   keeperVersion: z.string().max(32).optional(),
   occurredAt: z.string().datetime({ offset: true }),
+  line: z.string().max(1000).optional(),
+  screen: z.array(z.string().max(1000)).max(60).optional(),
 });
 
 devicesRouter.post(
@@ -137,11 +139,18 @@ devicesRouter.post(
   requireDevice,
   ah(async (req, res) => {
     const { reports } = z.object({ reports: z.array(PopupReport).min(1).max(50) }).parse(req.body);
+    const mode = (await getConfig()).wrongReportText;
     await db.insert(popupReports).values(
       reports.map((r) => ({
         deviceId: req.deviceId!,
         accountId: req.accountId!,
-        payload: encryptSignalContent({ category: r.category, severity: r.severity, app: r.app }),
+        payload: encryptSignalContent({
+          category: r.category,
+          severity: r.severity,
+          app: r.app,
+          ...(mode !== "none" && r.line ? { line: r.line } : {}),
+          ...(mode === "full" && r.screen?.length ? { screen: r.screen } : {}),
+        }),
         channel: r.channel,
         engine: r.engine ?? null,
         keeperVersion: r.keeperVersion ?? null,
@@ -318,7 +327,7 @@ devicesRouter.post(
       alertThreshold: acct?.threshold ?? "severe",
       ...(await (async () => {
         const c = await getConfig();
-        return { ocrPopups: c.ocrPopups, screenSignatures: c.screenSignatures };
+        return { ocrPopups: c.ocrPopups, screenSignatures: c.screenSignatures, wrongReportText: c.wrongReportText };
       })()),
     });
   }),

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import * as api from "../api";
-import { type WrongReport, type AlertFormat, type AppConfig, type KeeperVersion, type PilotRow, type PopupPhoneRow, type PopupRow } from "../api";
+import { type WrongReport, type WrongReportText, type AlertFormat, type AppConfig, type KeeperVersion, type PilotRow, type PopupPhoneRow, type PopupRow } from "../api";
 import { type OverviewDevice } from "../DeviceList";
 import { Empty, ErrBanner, Page, Spinner, errMsg, fmtWhen } from "../ui";
 
@@ -65,6 +65,12 @@ const FORMATS: { id: AlertFormat; name: string; note: string }[] = [
   { id: "ab", name: "Pilot split", note: "Half of families get each, picked by account" },
 ];
 
+const WRONG_TEXT: { id: WrongReportText; name: string; note: string }[] = [
+  { id: "full", name: "Whole screen", note: "Testing only. The flagged line and the rest of the screen." },
+  { id: "line", name: "Just the line", note: "For launch. Only the line Keeper flagged." },
+  { id: "none", name: "No text", note: "Only the app and the category." },
+];
+
 function AlertSettings({ toast }: { toast: (m: string) => void }) {
   const [cfg, setCfg] = useState<AppConfig | null>(null);
   const [sigText, setSigText] = useState("");
@@ -106,6 +112,15 @@ function AlertSettings({ toast }: { toast: (m: string) => void }) {
   return (
     <div className="card" style={{ maxWidth: 640 }}>
       {err && <ErrBanner e={err} />}
+      <b>Screen text in "This was wrong" reports</b>
+      <div style={{ display: "flex", flexDirection: "column", gap: 6, margin: "8px 0 16px" }}>
+        {WRONG_TEXT.map((f) => (
+          <label key={f.id} style={{ display: "flex", gap: 8, alignItems: "baseline", cursor: "pointer" }}>
+            <input type="radio" name="wrongtext" checked={(cfg.wrongReportText ?? "full") === f.id} disabled={busy} onChange={() => void save({ wrongReportText: f.id }, `${f.name}. Phones switch at their next check-in.`)} />
+            <span><b>{f.name}</b> <span className="muted">{f.note}</span></span>
+          </label>
+        ))}
+      </div>
       <b>Alert format</b>
       <div style={{ display: "flex", flexDirection: "column", gap: 6, margin: "8px 0 16px" }}>
         {FORMATS.map((f) => (
@@ -174,7 +189,7 @@ export function WrongReports({ deviceId, showPhone = true }: { deviceId?: string
   return (
     <div className="card tablewrap">
       <table className="runs">
-        <thead><tr><th>When</th>{showPhone && <th>Phone</th>}<th>App</th><th>Flagged as</th><th>From</th><th>Version</th></tr></thead>
+        <thead><tr><th>When</th>{showPhone && <th>Phone</th>}<th>App</th><th>Flagged as</th><th>Line</th><th>From</th><th>Version</th></tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.id}>
@@ -182,6 +197,15 @@ export function WrongReports({ deviceId, showPhone = true }: { deviceId?: string
               {showPhone && <td><b>{r.deviceName ?? "Phone"}</b><div className="muted">{r.email ?? ""}</div></td>}
               <td>{r.app ?? "?"}</td>
               <td><b>{r.category ?? "?"}</b>{r.severity ? <span className="muted"> {r.severity}</span> : null}</td>
+              <td style={{ maxWidth: 360 }}>
+                {r.line ? <span>{r.line}</span> : <span className="muted">No text</span>}
+                {r.screen.length > 0 && (
+                  <details style={{ marginTop: 4 }}>
+                    <summary className="muted" style={{ cursor: "pointer" }}>Whole screen, {r.screen.length} lines</summary>
+                    <div style={{ whiteSpace: "pre-wrap", fontSize: 12, marginTop: 4 }}>{r.screen.join("\n")}</div>
+                  </details>
+                )}
+              </td>
               <td className="muted">{CHANNEL_WORD[r.channel] ?? r.channel}</td>
               <td className="muted">{(r.engine ?? "?").replace("child-", "App ")}, Keeper {r.keeperVersion ?? "none"}</td>
             </tr>
@@ -225,7 +249,7 @@ function Popups() {
         </div>
       )}
       <h2>"This was wrong" reports</h2>
-      <div className="muted" style={{ margin: "-4px 0 8px" }}>What the child says Lighthouse got wrong. No screen text is sent, so ask the family for a screenshot to add it to training.</div>
+      <div className="muted" style={{ margin: "-4px 0 8px" }}>What the child says Lighthouse got wrong, with the screen text when the setting below allows it.</div>
       <WrongReports />
       <h2>Alerts sent, last 30 days</h2>
       <Pilot pilot={data.pilot ?? {}} />

@@ -32,6 +32,7 @@ object BackgroundConfig {
   private const val KEY_THRESHOLD = "blockThreshold"
   private const val KEY_VISION = "visionEnabled"
   private const val KEY_OCR_POPUPS = "ocrPopups"
+  private const val KEY_WRONG_TEXT = "wrongReportText"
   private const val MASTER_KEY_ALIAS = "_androidx_security_master_key_"
 
   @Volatile private var cached: SharedPreferences? = null
@@ -155,6 +156,12 @@ object BackgroundConfig {
   }
 
   fun ocrPopups(ctx: Context): Boolean = read(ctx, false) { it.getBoolean(KEY_OCR_POPUPS, false) }
+
+  fun saveWrongReportText(ctx: Context, mode: String) {
+    edit(ctx) { it.putString(KEY_WRONG_TEXT, mode) }
+  }
+
+  fun wrongReportText(ctx: Context): String = read(ctx, "none") { it.getString(KEY_WRONG_TEXT, "none") ?: "none" }
 
   /** Read the block threshold (default "severe" = high only). */
   fun blockThreshold(ctx: Context): String =
