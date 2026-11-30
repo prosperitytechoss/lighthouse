@@ -129,11 +129,15 @@ class ContentAccessibilityService : AccessibilityService() {
     }
   }
 
+  private val BARE_URL = Regex("^(https?://)?(localhost|[\\w-]+(\\.[\\w-]+)+)(:\\d+)?(/\\S*)?$", RegexOption.IGNORE_CASE)
+
+  private fun isBareUrl(t: CharSequence): Boolean = t.length < 300 && t.none { it.isWhitespace() } && BARE_URL.matches(t)
+
   private fun collectText(node: AccessibilityNodeInfo?, parts: MutableList<String>, typed: MutableSet<String>, total: IntArray) {
     if (node == null || total[0] >= MAX_CHARS) return
     if (node.isEditable && (node.isFocused || Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && node.isShowingHintText)) return
     node.text?.let {
-      if (it.isNotBlank()) {
+      if (it.isNotBlank() && !isBareUrl(it)) {
         parts.add(it.toString())
         if (node.isEditable) typed.add(it.toString().trim())
         total[0] += it.length

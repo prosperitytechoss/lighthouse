@@ -42,6 +42,7 @@ object OverlayManager {
   private const val BUTTON = "GO BACK"
   private const val CONTINUE = "Continue anyway"
   private const val WRONG = "This was wrong"
+  private const val SENT = "Sent. Thank you"
   private const val FOOTER = "They never see what's on screen."
   private const val TALK = "Talk to someone"
   private const val CHILD_HELPLINE = "08008008001"
@@ -138,26 +139,25 @@ object OverlayManager {
         onTalk = {
           PauseChoice.set(pause, PauseChoice.WENT_BACK)
           onExit()
-          try {
-            val talk = if (what?.category == "Self-Harm") {
-              android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(MANI_WHATSAPP))
-            } else {
-              android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:$CHILD_HELPLINE"))
+          main.postDelayed({
+            try {
+              val talk = if (what?.category == "Self-Harm") {
+                android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(MANI_WHATSAPP))
+              } else {
+                android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:$CHILD_HELPLINE"))
+              }
+              ctx.startActivity(talk.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: Exception) {
             }
-            ctx.startActivity(talk.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-          } catch (_: Exception) {
-          }
-          main.postDelayed({ hideInternal(wm) }, 350)
+          }, 400)
+          main.postDelayed({ hideInternal(wm) }, 900)
         },
         onWrong = {
           PauseChoice.set(pause, PauseChoice.REPORTED_WRONG)
-          what?.let {
-            PopupReports.wrong(ctx, it)
-            if (PopupReports.sendsText(ctx)) android.widget.Toast.makeText(ctx, "Sent to Lighthouse so we can fix it.", android.widget.Toast.LENGTH_SHORT).show()
-          }
+          what?.let { PopupReports.wrong(ctx, it) }
           markContinued()
-          onExit()
-          main.postDelayed({ hideInternal(wm) }, 350)
+          main.postDelayed({ onExit() }, 900)
+          main.postDelayed({ hideInternal(wm) }, 1250)
         },
       )
       try {
@@ -329,31 +329,44 @@ object OverlayManager {
     contLp.topMargin = dp(ctx, 12f)
     cont.layoutParams = contLp
 
-    val wrong = TextView(ctx)
-    wrong.text = WRONG
-    wrong.setTextColor(Color.parseColor("#0E7FA8"))
-    wrong.textSize = 14f
-    wrong.typeface = Typeface.DEFAULT_BOLD
-    wrong.gravity = Gravity.CENTER
-    wrong.setPadding(dp(ctx, 12f), dp(ctx, 10f), dp(ctx, 12f), dp(ctx, 4f))
-    wrong.setOnClickListener { onWrong() }
-    val wrongLp =
-      LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.WRAP_CONTENT,
-        LinearLayout.LayoutParams.WRAP_CONTENT,
-      )
-    wrongLp.topMargin = dp(ctx, 6f)
-    wrong.layoutParams = wrongLp
+    fun soft(text: String, onClick: () -> Unit): Button {
+      val b = Button(ctx)
+      b.text = text
+      b.isAllCaps = false
+      b.setTextColor(Color.parseColor("#0E7FA8"))
+      b.textSize = 14f
+      b.typeface = Typeface.DEFAULT_BOLD
+      b.stateListAnimator = null
+      val bg = android.graphics.drawable.GradientDrawable()
+      bg.cornerRadius = dp(ctx, 14f).toFloat()
+      bg.setColor(Color.parseColor("#EAF6FB"))
+      b.background = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Color.parseColor("#331CABE2")), bg, null)
+      b.minWidth = 0
+      b.minHeight = dp(ctx, 48f)
+      b.setPadding(dp(ctx, 8f), dp(ctx, 12f), dp(ctx, 8f), dp(ctx, 12f))
+      b.maxLines = 1
+      b.setOnClickListener { onClick() }
+      return b
+    }
 
-    val talk = TextView(ctx)
-    talk.text = TALK
-    talk.setTextColor(Color.parseColor("#0E7FA8"))
-    talk.textSize = 14f
-    talk.typeface = Typeface.DEFAULT_BOLD
-    talk.gravity = Gravity.CENTER
-    talk.setPadding(dp(ctx, 12f), dp(ctx, 6f), dp(ctx, 12f), dp(ctx, 4f))
-    talk.setOnClickListener { onTalk() }
-    talk.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+    val pair = LinearLayout(ctx)
+    pair.orientation = LinearLayout.HORIZONTAL
+    val pairLp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+    pairLp.topMargin = dp(ctx, 12f)
+    pair.layoutParams = pairLp
+    val talkLp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+    talkLp.rightMargin = dp(ctx, 6f)
+    val wrongLp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+    wrongLp.leftMargin = dp(ctx, 6f)
+    pair.addView(soft(TALK, onTalk), talkLp)
+    lateinit var wrongBtn: Button
+    wrongBtn = soft(WRONG) {
+      if (!wrongBtn.isEnabled) return@soft
+      wrongBtn.isEnabled = false
+      wrongBtn.text = SENT
+      onWrong()
+    }
+    pair.addView(wrongBtn, wrongLp)
 
     val sees = TextView(ctx)
     sees.text = parentSees(what)
@@ -361,7 +374,7 @@ object OverlayManager {
     sees.textSize = 12.5f
     sees.gravity = Gravity.CENTER
     val seesLp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-    seesLp.topMargin = dp(ctx, 14f)
+    seesLp.topMargin = dp(ctx, 16f)
     sees.layoutParams = seesLp
 
     val footer = TextView(ctx)
@@ -383,8 +396,7 @@ object OverlayManager {
     card.addView(body)
     card.addView(button)
     card.addView(cont)
-    card.addView(wrong)
-    card.addView(talk)
+    card.addView(pair)
     card.addView(sees)
     card.addView(footer)
 
