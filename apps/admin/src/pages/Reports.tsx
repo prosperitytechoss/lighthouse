@@ -2,9 +2,13 @@ import { useEffect, useState } from "react";
 
 import * as api from "../api";
 import { type WrongReport } from "../api";
-import { Empty, ErrBanner, Page, Spinner, errMsg, fmtWhen } from "../ui";
+import { Empty, ErrBanner, Page, Spinner, errMsg } from "../ui";
 
-const CHANNEL_WORD: Record<string, string> = { text: "words on screen", notification: "a notification", ocr: "text in a picture", image: "a picture" };
+const CHANNEL_WORD: Record<string, string> = { text: "screen text", notification: "notification", ocr: "text in a picture", image: "picture" };
+const APP_NAME: Record<string, string> = { chrome: "Chrome", instagram: "Instagram", tiktok: "TikTok", whatsapp: "WhatsApp", youtube: "YouTube", snapchat: "Snapchat", messages: "Messages", facebook: "Facebook", x: "X", telegram: "Telegram" };
+const appName = (a: string | null) => (a ? APP_NAME[a] ?? a.charAt(0).toUpperCase() + a.slice(1) : "Unknown app");
+const shortWhen = (s: string) => new Date(s).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const NOWRAP = { whiteSpace: "nowrap" } as const;
 
 export function WrongReports({ deviceId, showPhone = true }: { deviceId?: string; showPhone?: boolean }) {
   const [rows, setRows] = useState<WrongReport[] | null>(null);
@@ -22,25 +26,29 @@ function ReportTable({ rows, showPhone }: { rows: WrongReport[]; showPhone: bool
   return (
     <div className="card tablewrap">
       <table className="runs">
-        <thead><tr><th>When</th>{showPhone && <th>Phone</th>}<th>App</th><th>Flagged as</th><th>Line</th><th>From</th><th>Version</th></tr></thead>
+        <thead><tr><th>When</th>{showPhone && <th>Phone</th>}<th>Flagged as</th><th style={{ width: "45%" }}>Line</th><th>Version</th></tr></thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.id}>
-              <td className="muted">{fmtWhen(r.occurredAt)}</td>
-              {showPhone && <td><b>{r.deviceName ?? "Phone"}</b><div className="muted">{r.email ?? ""}</div></td>}
-              <td>{r.app ?? "?"}</td>
-              <td><b>{r.category ?? "?"}</b>{r.severity ? <span className="muted"> {r.severity}</span> : null}</td>
-              <td style={{ maxWidth: 360 }}>
-                {r.line ? <span>{r.line}</span> : <span className="muted">No text</span>}
+            <tr key={r.id} style={{ verticalAlign: "top" }}>
+              <td className="muted" style={NOWRAP}>{shortWhen(r.occurredAt)}</td>
+              {showPhone && <td><b style={NOWRAP}>{r.deviceName ?? "Phone"}</b><div className="muted">{r.email ?? ""}</div></td>}
+              <td>
+                <div style={NOWRAP}><b>{r.category ?? "Unknown"}</b>{r.severity ? <span className="muted"> {r.severity}</span> : null}</div>
+                <div className="muted" style={NOWRAP}>{appName(r.app)}, {CHANNEL_WORD[r.channel] ?? r.channel}</div>
+              </td>
+              <td>
+                {r.line ? <span>{r.line}</span> : <span className="muted">No text, sent before 0.6.7</span>}
                 {r.screen.length > 0 && (
-                  <details style={{ marginTop: 4 }}>
-                    <summary className="muted" style={{ cursor: "pointer" }}>Whole screen, {r.screen.length} lines</summary>
-                    <div style={{ whiteSpace: "pre-wrap", fontSize: 12, marginTop: 4 }}>{r.screen.join("\n")}</div>
+                  <details style={{ marginTop: 6 }}>
+                    <summary className="muted" style={{ cursor: "pointer" }}>Whole screen, {r.screen.length} {r.screen.length === 1 ? "line" : "lines"}</summary>
+                    <div style={{ whiteSpace: "pre-wrap", fontSize: 13, lineHeight: "20px", marginTop: 6 }}>{r.screen.join("\n")}</div>
                   </details>
                 )}
               </td>
-              <td className="muted">{CHANNEL_WORD[r.channel] ?? r.channel}</td>
-              <td className="muted">{(r.engine ?? "?").replace("child-", "App ")}, Keeper {r.keeperVersion ?? "none"}</td>
+              <td className="muted">
+                <div style={NOWRAP}>{(r.engine ?? "App ?").replace("child-", "App ")}</div>
+                <div style={NOWRAP}>Keeper {r.keeperVersion ?? "none"}</div>
+              </td>
             </tr>
           ))}
         </tbody>
@@ -49,11 +57,19 @@ function ReportTable({ rows, showPhone }: { rows: WrongReport[]; showPhone: bool
   );
 }
 
-
 function tally(rows: WrongReport[], key: (r: WrongReport) => string | null) {
   const m = new Map<string, number>();
   rows.forEach((r) => { const k = key(r) ?? "?"; m.set(k, (m.get(k) ?? 0) + 1); });
   return [...m.entries()].sort((a, b) => b[1] - a[1]);
+}
+
+function summary(rows: WrongReport[]): string {
+  if (rows.length === 0) return "No reports yet.";
+  const cats = tally(rows, (r) => r.category);
+  const apps = tally(rows, (r) => r.app);
+  const top = cats.slice(0, 2).map(([k, n]) => `${k} (${n})`).join(" and ");
+  const where = apps.length === 1 ? `all in ${appName(apps[0]![0])}` : `mostly in ${appName(apps[0]![0])}`;
+  return `${rows.length} ${rows.length === 1 ? "report" : "reports"}. Most are ${top}, ${where}.`;
 }
 
 export function Reports() {
@@ -75,23 +91,13 @@ export function Reports() {
     <Page title="Wrong flags" blurb="Every time a child tapped This was wrong, newest first." errors={[err]}>
       {!rows ? <Spinner /> : (
         <>
-          <div className="row wrap" style={{ gap: 24, margin: "0 0 16px" }}>
-            <div className="card" style={{ padding: 14, minWidth: 140 }}><div className="muted">Reports</div><b style={{ fontSize: 24 }}>{rows.length}</b></div>
-            <div className="card" style={{ padding: 14, minWidth: 220 }}>
-              <div className="muted">By category</div>
-              {tally(rows, (r) => r.category).slice(0, 5).map(([k, n]) => <div key={k}>{k} <span className="muted">{n}</span></div>)}
-            </div>
-            <div className="card" style={{ padding: 14, minWidth: 220 }}>
-              <div className="muted">By app</div>
-              {tally(rows, (r) => r.app).slice(0, 5).map(([k, n]) => <div key={k}>{k} <span className="muted">{n}</span></div>)}
-            </div>
-          </div>
+          <p className="status-line">{summary(rows)}</p>
           <div className="row wrap" style={{ gap: 8, margin: "0 0 12px", alignItems: "center" }}>
-            <select value={cat} onChange={(e) => setCat(e.target.value)}>
+            <select value={cat} onChange={(e) => setCat(e.target.value)} style={{ width: "auto", minWidth: 200 }}>
               <option value="all">All categories</option>
-              {tally(rows, (r) => r.category).map(([k]) => <option key={k} value={k}>{k}</option>)}
+              {tally(rows, (r) => r.category).map(([k, n]) => <option key={k} value={k}>{k} ({n})</option>)}
             </select>
-            <button className="btn ghost sm" disabled={lines.length === 0} onClick={() => void copy()}>{copied ? "Copied" : `Copy ${lines.length} lines`}</button>
+            <button className="btn ghost sm" disabled={lines.length === 0} onClick={() => void copy()}>{copied ? "Copied" : `Copy ${lines.length} ${lines.length === 1 ? "line" : "lines"}`}</button>
           </div>
           <ReportTable rows={shown} showPhone />
         </>
