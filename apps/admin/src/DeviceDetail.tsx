@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import * as api from "./api";
 import { type DeviceDetail as Detail } from "./api";
 import { Meta, plain } from "./Events";
-import { WrongReports } from "./pages/Keeper";
+import { WrongReports } from "./pages/Reports";
 import { ErrBanner, Sev, Spinner, errMsg } from "./ui";
 
 const APP: Record<string, string> = { tiktok: "TikTok", instagram: "Instagram", chrome: "Chrome", snapchat: "Snapchat", roblox: "Roblox", whatsapp: "WhatsApp", x: "X", facebook: "Facebook", messages: "Messages" };

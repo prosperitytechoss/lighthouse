@@ -6,6 +6,7 @@ import { Login } from "./Login";
 import { Alerts } from "./pages/Alerts";
 import { Home } from "./pages/Home";
 import { Keeper } from "./pages/Keeper";
+import { Reports } from "./pages/Reports";
 import { Phones } from "./pages/Phones";
 import { type PageId, type Route } from "./routes";
 import { Spinner, errMsg } from "./ui";
@@ -14,6 +15,7 @@ const ICONS: Record<PageId, ReactElement> = {
   home: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 7.5 8 3l5.5 4.5V13a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5z" /><path d="M6.5 13.5v-4h3v4" /></svg>,
   phones: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="4.5" y="1.5" width="7" height="13" rx="1.5" /><path d="M7 12.5h2" /></svg>,
   alerts: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M4 11V7a4 4 0 0 1 8 0v4l1 1.5H3z" /><path d="M6.5 13.5a1.5 1.5 0 0 0 3 0" /></svg>,
+  reports: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 14.5V2" /><path d="M3.5 2.5h8l-1.5 3 1.5 3h-8" /></svg>,
   keeper: <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6 14.5h4M6.5 14.5 7 6h2l.5 8.5M5.5 6h5L8 2.5z" /></svg>,
 };
 
@@ -105,6 +107,7 @@ export function App() {
     { id: "home", label: "Home" },
     { id: "phones", label: "Phones" },
     { id: "alerts", label: "Alerts" },
+    { id: "reports", label: "Wrong flags" },
     { id: "keeper", label: "Keeper" },
   ];
 
@@ -141,6 +144,7 @@ export function App() {
         {route.page === "home" && <Home go={go} keeper={keeper} />}
         {route.page === "phones" && <Phones openId={route.sub} />}
         {route.page === "alerts" && <Alerts />}
+        {route.page === "reports" && <Reports />}
         {route.page === "keeper" && <Keeper toast={(m) => { toast(m); refreshStatus(); }} />}
       </main>
 
