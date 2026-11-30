@@ -31,7 +31,11 @@ export function plain(e: AdminEvent): string {
   const sev = e.severity ? SEV_WORD[e.severity] ?? e.severity : "";
   const by = BY[String(e.meta.decidedBy ?? "")] ?? "";
   const paused = e.meta.paused === true ? " The screen was paused." : "";
-  return `${how} in ${app} pointed to ${cat}${sev ? ` (${sev})` : ""}${by ? `, it ${by}` : ""}.${paused}`;
+  const CTX: Record<string, string> = { search: "searched for", chat_private: "in a private chat", chat_group: "in a group chat", chat_sent: "sent from the phone", scrolling: "while scrolling" };
+  const CHOSE: Record<string, string> = { went_back: " The child went back.", continued: " The child carried on.", reported_wrong: " The child said it was wrong.", left_app: " The child left the app." };
+  const ctx = CTX[String(e.meta.ctx ?? "")] ? `, ${CTX[String(e.meta.ctx)]}` : "";
+  const chose = CHOSE[String(e.meta.choice ?? "")] ?? "";
+  return `${how} in ${app} pointed to ${cat}${sev ? ` (${sev})` : ""}${ctx}${by ? `, it ${by}` : ""}.${paused}${chose}`;
 }
 
 function rows(e: AdminEvent): [string, string][] {
@@ -53,6 +57,15 @@ function rows(e: AdminEvent): [string, string][] {
   if (e.channel === "ocr") out.push(["Words read by", `${name(m.ocr)} in ${String(m.ocrMs ?? "?")} ms, ${String(m.chars ?? "?")} characters found`]);
   if (e.channel === "text" || e.channel === "notification") out.push(["Words read from", `Android's accessibility text, ${String(m.chars ?? "?")} characters`]);
   if (m.frameTier != null) out.push(["Screen checks", `every ${Math.round(Number(m.intervalMs ?? 0) / 1000)} s on this ${TIER_WORD[String(m.frameTier)] ?? String(m.frameTier)}`]);
+  const HOW_WORD: Record<string, string> = {
+    search: "Searched for", chat_private: "In a private chat, received", chat_group: "In a group chat", chat_sent: "Sent from this phone",
+    scrolling: "Seen while scrolling", on_screen: "Seen on screen", picture: "In a picture on screen", notification: "In a notification",
+  };
+  const SCREEN_WORD: Record<string, string> = { feed: "feed", short_video: "short videos", stories: "stories", chat_thread: "a chat", search_results: "search results" };
+  const CHOICE_WORD: Record<string, string> = { went_back: "Went back", continued: "Carried on", reported_wrong: "Said it was wrong", left_app: "Left the app" };
+  if (m.ctx != null) out.push(["How", HOW_WORD[String(m.ctx)] ?? String(m.ctx)]);
+  if (m.screen != null) out.push(["Screen", `${SCREEN_WORD[String(m.screen)] ?? String(m.screen)} (worked out by the phone)`]);
+  if (m.choice != null) out.push(["Child chose", CHOICE_WORD[String(m.choice)] ?? String(m.choice)]);
   if (m.paused === true) out.push(["Action", "The screen was paused on the phone."]);
   else if (m.paused === false) out.push(["Action", "Flagged only. Below the parent's pause threshold."]);
   if (m.engine != null) out.push(["App", String(m.engine).replace("child-", "Lighthouse ")]);

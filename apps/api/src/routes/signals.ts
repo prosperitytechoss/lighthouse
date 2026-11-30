@@ -4,26 +4,61 @@ import { Router } from "express";
 import { z } from "zod";
 
 import { db } from "../db/client";
-import { accounts, devices, signals } from "../db/schema";
+import { accounts, alertLog, devices, signals } from "../db/schema";
 import { thresholdSeverities } from "../lib/alerts";
-import { ocrPopups } from "../lib/app-config";
+import {
+  ALWAYS_ELIGIBLE,
+  type ChildChoice,
+  choiceForInstant,
+  countPhrase,
+  guideFor,
+  HOW_PHRASE,
+  type HowContext,
+  isUrgent,
+  resolveChoice,
+  resolveContext,
+} from "../lib/alert-context";
+import { feedbackLinks } from "../lib/alert-feedback";
+import { formatForAccount, getConfig } from "../lib/app-config";
 import { requireDevice, requireParent } from "../lib/auth-middleware";
 import { EPISODE_WINDOW_SECONDS, groupEpisodes, type RawSignal } from "../lib/episodes";
-import { ah } from "../lib/http";
+import { ah, publicBaseUrl } from "../lib/http";
 import { redis } from "../lib/redis";
 import { decryptSignalContent, encryptSignalContent } from "../lib/signal-crypto";
 import { emailService } from "../services/email";
 
 type IngestItem = { category: string; severity: string; app: string; channel?: string; meta?: Record<string, unknown> };
 
-/**
- * Fire-and-forget: alert the parent on signals at/above their threshold, if opted
- * in — with PER-EPISODE DEDUP. The first qualifying signal in an episode (same
- * device + app + category, within a sliding EPISODE_WINDOW) fires the push; later
- * signals in the same open episode refresh the window and SUPPRESS the push. Same
- * spirit as the silence/tamper `*_alerted_at` markers, but ephemeral in Redis.
- */
-async function maybeNotify(accountId: string, deviceId: string, items: IngestItem[]): Promise<void> {
+const CONTEXT_RANK: Record<string, number> = { search: 6, chat_sent: 5, chat_private: 4, chat: 3, chat_group: 2 };
+
+async function todayCounts(deviceId: string): Promise<Map<string, number>> {
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const rows = await db
+    .select({ payload: signals.payload })
+    .from(signals)
+    .where(and(eq(signals.deviceId, deviceId), gte(signals.occurredAt, since)))
+    .limit(2000);
+  const out = new Map<string, number>();
+  for (const r of rows) {
+    try {
+      const c = decryptSignalContent(r.payload);
+      const k = `${c.app}|${c.category}`;
+      out.set(k, (out.get(k) ?? 0) + 1);
+    } catch {
+      continue;
+    }
+  }
+  return out;
+}
+
+async function openEpisode(deviceId: string, app: string, category: string): Promise<boolean> {
+  const key = `pushalert:${deviceId}:${app}:${category}`;
+  const isNew = await redis.set(key, "1", { EX: EPISODE_WINDOW_SECONDS, NX: true });
+  if (!isNew) await redis.expire(key, EPISODE_WINDOW_SECONDS);
+  return Boolean(isNew);
+}
+
+async function maybeNotify(accountId: string, deviceId: string, items: IngestItem[], baseUrl: string): Promise<void> {
   const [acct] = await db
     .select({
       email: accounts.email,
@@ -34,44 +69,82 @@ async function maybeNotify(accountId: string, deviceId: string, items: IngestIte
     .from(accounts)
     .where(eq(accounts.id, accountId))
     .limit(1);
-  // Alerts go by email now (parent app deprecated); require a confirmed address.
   if (!acct?.verified || !acct.alertsOn) return;
 
-  // Respect the parent's severity threshold (Settings).
   const allowed = new Set(thresholdSeverities(acct.threshold));
-  const ocrOn = await ocrPopups();
-  const high = items.filter((i) => allowed.has(i.severity) && (ocrOn || i.channel !== "ocr"));
-  if (high.length === 0) return;
+  const cfg = await getConfig();
+  const pool = items.filter((i) => cfg.ocrPopups || i.channel !== "ocr");
+  if (pool.length === 0) return;
 
-  // Collapse to distinct episodes (app+category) and dedup each against its window.
-  const groups = new Map<string, { app: string; category: string; paused: boolean }>();
-  for (const h of high) {
-    const k = `${h.app}|${h.category}`;
-    const paused = h.meta?.paused === true || groups.get(k)?.paused === true;
-    groups.set(k, { app: h.app, category: h.category, paused });
-  }
-
-  const fresh: { app: string; category: string; paused: boolean }[] = [];
-  for (const g of groups.values()) {
-    const key = `pushalert:${deviceId}:${g.app}:${g.category}`;
-    // NX = only set if absent → tells us this is a NEW episode (fire). Otherwise
-    // refresh the TTL so a continuing stream keeps the episode open (suppress).
-    const isNew = await redis.set(key, "1", { EX: EPISODE_WINDOW_SECONDS, NX: true });
-    if (isNew) fresh.push(g);
-    else await redis.expire(key, EPISODE_WINDOW_SECONDS);
-  }
-  if (fresh.length === 0) return; // every episode already alerted — suppress
-
-  const [dev] = await db
-    .select({ name: devices.name })
-    .from(devices)
-    .where(eq(devices.id, deviceId))
-    .limit(1);
+  const [dev] = await db.select({ name: devices.name }).from(devices).where(eq(devices.id, deviceId)).limit(1);
   const deviceName = dev?.name ?? "your child's device";
-  const blocked = fresh.some((g) => g.paused);
-  const apps = Array.from(new Set(fresh.map((g) => APP_LABEL.get(g.app) ?? g.app)));
-  const cats = Array.from(new Set(fresh.map((g) => g.category)));
-  await emailService.sendUrgentAlert(acct.email, { apps, categories: cats, deviceName, blocked });
+  const format = formatForAccount(cfg.alertFormat, accountId);
+
+  if (format === "classic") {
+    const high = pool.filter((i) => allowed.has(i.severity));
+    const groups = new Map<string, { app: string; category: string; paused: boolean }>();
+    for (const h of high) {
+      const k = `${h.app}|${h.category}`;
+      groups.set(k, { app: h.app, category: h.category, paused: h.meta?.paused === true || groups.get(k)?.paused === true });
+    }
+    const fresh: { app: string; category: string; paused: boolean }[] = [];
+    for (const g of groups.values()) if (await openEpisode(deviceId, g.app, g.category)) fresh.push(g);
+    if (fresh.length === 0) return;
+    await emailService.sendUrgentAlert(acct.email, {
+      apps: Array.from(new Set(fresh.map((g) => APP_LABEL.get(g.app) ?? g.app))),
+      categories: Array.from(new Set(fresh.map((g) => g.category))),
+      deviceName,
+      blocked: fresh.some((g) => g.paused),
+    });
+    for (const g of fresh) await db.insert(alertLog).values({ deviceId, accountId, kind: "instant", format, category: g.category });
+    return;
+  }
+
+  const trusted = new Set(cfg.screenContextApps);
+  const counts = await todayCounts(deviceId);
+  type Group = { app: string; category: string; ctx: HowContext; choice: ChildChoice | null; paused: boolean };
+  const groups = new Map<string, Group>();
+  for (const i of pool) {
+    const ctx = resolveContext(i.meta, i.channel ?? "text", i.app, trusted);
+    const n = counts.get(`${i.app}|${i.category}`) ?? 1;
+    const eligible = allowed.has(i.severity) || ALWAYS_ELIGIBLE.has(i.category);
+    if (!eligible || !isUrgent(i.category, i.severity, ctx, n)) continue;
+    const k = `${i.app}|${i.category}`;
+    const prev = groups.get(k);
+    const choice = resolveChoice(i.meta);
+    if (!prev || (CONTEXT_RANK[ctx] ?? 0) > (CONTEXT_RANK[prev.ctx] ?? 0)) {
+      groups.set(k, { app: i.app, category: i.category, ctx, choice: choice ?? prev?.choice ?? null, paused: i.meta?.paused === true || Boolean(prev?.paused) });
+    } else if (choice && !prev.choice) {
+      prev.choice = choice;
+    }
+  }
+
+  let sent = 0;
+  for (const g of groups.values()) {
+    if (sent >= 3) break;
+    if (!(await openEpisode(deviceId, g.app, g.category))) continue;
+    const [log] = await db
+      .insert(alertLog)
+      .values({ deviceId, accountId, kind: "instant", format, category: g.category, context: g.ctx })
+      .returning({ id: alertLog.id });
+    const n = counts.get(`${g.app}|${g.category}`) ?? 1;
+    await emailService.sendUrgentAlert(acct.email, {
+      apps: [APP_LABEL.get(g.app) ?? g.app],
+      categories: [g.category],
+      deviceName,
+      blocked: g.paused,
+      details: {
+        category: g.category,
+        app: APP_LABEL.get(g.app) ?? g.app,
+        how: HOW_PHRASE[g.ctx],
+        often: countPhrase(n, "today"),
+        onPhone: g.paused ? ["Lighthouse paused the screen.", choiceForInstant(g.choice)].filter(Boolean).join(" ").replace(/([^.])$/, "$1.") : null,
+        guide: guideFor(g.category),
+        feedback: log ? feedbackLinks(baseUrl, log.id) : null,
+      },
+    });
+    sent += 1;
+  }
 }
 
 // Monitored-app id → display name ("whatsapp" → "WhatsApp") for alert emails.
@@ -117,7 +190,7 @@ signalsRouter.post(
     // Heartbeat: this device just reported, so it's alive now.
     await db.update(devices).set({ lastSeenAt: new Date() }).where(eq(devices.id, req.deviceId!));
     // High-severity push alert to the parent (opt-in), per-episode deduped, non-blocking.
-    void maybeNotify(req.accountId!, req.deviceId!, items).catch(() => {});
+    void maybeNotify(req.accountId!, req.deviceId!, items, publicBaseUrl(req)).catch(() => {});
     res.json({ ok: true, count: rows.length });
   }),
 );

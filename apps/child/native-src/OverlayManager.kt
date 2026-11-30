@@ -42,11 +42,15 @@ object OverlayManager {
   private const val BUTTON = "GO BACK"
   private const val CONTINUE = "Continue anyway"
   private const val WRONG = "This was wrong"
-  private const val FOOTER = "Your parent sees the category, never the content."
+  private const val FOOTER = "They never see what's on screen."
+  private const val TALK = "Talk to someone"
+  private const val CHILD_HELPLINE = "08008008001"
 
   private const val CONTINUED_MS = 10 * 60 * 1000L
   private val continued = HashMap<String, Long>()
   private var screen: List<String> = emptyList()
+  @Volatile
+  private var pauseId: String? = null
 
   @Volatile
   private var shown = false
@@ -94,11 +98,12 @@ object OverlayManager {
   }
 
   /** Show the overlay. `onExit` runs when the child taps "Go back" (e.g. go HOME). */
-  fun show(ctx: Context, what: PopupReports.Shown?, onScreen: List<String>, onExit: () -> Unit) {
+  fun show(ctx: Context, what: PopupReports.Shown?, onScreen: List<String>, pause: String?, onExit: () -> Unit) {
     if (!Settings.canDrawOverlays(ctx)) return
     main.post {
       if (!shown) screen = onScreen
       if (shown) return@post
+      pauseId = pause
       val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
       val type =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
@@ -116,17 +121,30 @@ object OverlayManager {
         )
       val root = buildView(
         ctx,
+        what,
         onGoBack = {
+          PauseChoice.set(pause, PauseChoice.WENT_BACK)
           // Leave the content FIRST (go Home), THEN remove the overlay a beat later —
           // otherwise the overlay disappears before navigation and the content flashes.
           onExit()
           main.postDelayed({ hideInternal(wm) }, 350)
         },
         onContinue = {
+          PauseChoice.set(pause, PauseChoice.CONTINUED)
           markContinued()
           hideInternal(wm)
         },
+        onTalk = {
+          PauseChoice.set(pause, PauseChoice.WENT_BACK)
+          onExit()
+          try {
+            ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:$CHILD_HELPLINE")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+          } catch (_: Exception) {
+          }
+          main.postDelayed({ hideInternal(wm) }, 350)
+        },
         onWrong = {
+          PauseChoice.set(pause, PauseChoice.REPORTED_WRONG)
           what?.let { PopupReports.wrong(it) }
           markContinued()
           onExit()
@@ -145,6 +163,7 @@ object OverlayManager {
 
   /** Remove the overlay (e.g. the child navigated away from the blocked app). */
   fun dismiss(ctx: Context) {
+    PauseChoice.set(pauseId, PauseChoice.LEFT_APP)
     main.post {
       val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
       hideInternal(wm)
@@ -165,7 +184,14 @@ object OverlayManager {
   private fun dp(ctx: Context, value: Float): Int =
     TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, ctx.resources.displayMetrics).toInt()
 
-  private fun buildView(ctx: Context, onGoBack: () -> Unit, onContinue: () -> Unit, onWrong: () -> Unit): View {
+  private fun parentSees(what: PopupReports.Shown?): String {
+    if (what == null) return "Your parent will see what kind of thing this was, and what you pick here."
+    val kind = what.category.lowercase().replaceFirstChar { it.uppercase() }
+    val app = LighthouseRegistry.displayName(what.app)
+    return "Your parent will see: $kind in $app, and what you pick here."
+  }
+
+  private fun buildView(ctx: Context, what: PopupReports.Shown?, onGoBack: () -> Unit, onContinue: () -> Unit, onTalk: () -> Unit, onWrong: () -> Unit): View {
     // Matches the approved Paper "block screen": dark scrim + centered white card.
     val root = FrameLayout(ctx)
     root.setBackgroundColor(Color.parseColor("#F212141F")) // near-opaque dark scrim
@@ -310,6 +336,25 @@ object OverlayManager {
     wrongLp.topMargin = dp(ctx, 6f)
     wrong.layoutParams = wrongLp
 
+    val talk = TextView(ctx)
+    talk.text = TALK
+    talk.setTextColor(Color.parseColor("#0E7FA8"))
+    talk.textSize = 14f
+    talk.typeface = Typeface.DEFAULT_BOLD
+    talk.gravity = Gravity.CENTER
+    talk.setPadding(dp(ctx, 12f), dp(ctx, 6f), dp(ctx, 12f), dp(ctx, 4f))
+    talk.setOnClickListener { onTalk() }
+    talk.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+
+    val sees = TextView(ctx)
+    sees.text = parentSees(what)
+    sees.setTextColor(Color.parseColor("#5A6472"))
+    sees.textSize = 12.5f
+    sees.gravity = Gravity.CENTER
+    val seesLp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+    seesLp.topMargin = dp(ctx, 14f)
+    sees.layoutParams = seesLp
+
     val footer = TextView(ctx)
     footer.text = FOOTER
     footer.setTextColor(Color.parseColor("#8E8E93"))
@@ -320,7 +365,7 @@ object OverlayManager {
         LinearLayout.LayoutParams.WRAP_CONTENT,
         LinearLayout.LayoutParams.WRAP_CONTENT,
       )
-    footerLp.topMargin = dp(ctx, 16f)
+    footerLp.topMargin = dp(ctx, 2f)
     footer.layoutParams = footerLp
 
     card.addView(mark)
@@ -330,6 +375,8 @@ object OverlayManager {
     card.addView(button)
     card.addView(cont)
     card.addView(wrong)
+    card.addView(talk)
+    card.addView(sees)
     card.addView(footer)
 
     val cardLp =

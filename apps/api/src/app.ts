@@ -9,6 +9,7 @@ import { datasetRouter } from "./routes/dataset";
 import { devicesRouter } from "./routes/devices";
 import { feedbackRouter } from "./routes/feedback";
 import { healthRouter } from "./routes/health";
+import { alertsRouter } from "./routes/alerts";
 import { keeperRouter } from "./routes/keeper";
 import { lexiconRouter } from "./routes/lexicon";
 import { locationsRouter } from "./routes/locations";
@@ -43,6 +44,7 @@ export function createApp(): Express {
 
   app.use(requestLogger);
   app.use("/keeper", keeperRouter);
+  app.use("/alerts", alertsRouter);
   app.use(express.json());
 
   app.use(healthRouter);

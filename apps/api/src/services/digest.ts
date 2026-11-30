@@ -3,12 +3,25 @@ import { and, eq, gte } from "drizzle-orm";
 
 import { env } from "../config/env";
 import { db } from "../db/client";
-import { accounts, devices, signals } from "../db/schema";
+import { accountFormat, trustedScreenApps } from "../lib/app-config";
+import { accounts, alertLog, devices, signals } from "../db/schema";
+import {
+  ageBand,
+  CHECK_IN_MOMENT,
+  CHECK_IN_QUESTION,
+  type ChildChoice,
+  CHOICE_PHRASE,
+  countPhrase,
+  HOW_PHRASE,
+  type HowContext,
+  resolveChoice,
+  resolveContext,
+} from "../lib/alert-context";
 import { groupEpisodes, type RawSignal } from "../lib/episodes";
 import { logger } from "../lib/logger";
 import { decryptSignalContent } from "../lib/signal-crypto";
 
-import { emailService, type WeeklySummary } from "./email";
+import { emailService, type WeeklyContext, type WeeklySummary } from "./email";
 
 /**
  * The weekly parent summary (PRD: "Lighthouse Weekly Update").
@@ -136,6 +149,89 @@ export function buildWeeklySummary(args: {
   };
 }
 
+const INCIDENTAL = new Set<HowContext>(["feed", "short_video", "stories", "scrolling", "on_screen", "picture_text", "picture", "notification"]);
+const PERSONAL_RANK: Record<string, number> = { search: 6, chat_sent: 5, chat_private: 4, chat: 3, chat_group: 2 };
+const SEV_RANK: Record<string, number> = { high: 3, review: 2, low: 1 };
+const GUIDE_URL = "https://parents.thorn.org";
+
+function dateRange(now: Date): string {
+  const start = new Date(now.getTime() - 6 * DAY_MS);
+  const f = (d: Date, withMonth: boolean) =>
+    new Intl.DateTimeFormat("en-GB", { timeZone: env.WEEKLY_DIGEST_TZ, day: "numeric", ...(withMonth ? { month: "long" } : {}) }).format(d);
+  const sameMonth = new Intl.DateTimeFormat("en-GB", { timeZone: env.WEEKLY_DIGEST_TZ, month: "long" }).format(start) ===
+    new Intl.DateTimeFormat("en-GB", { timeZone: env.WEEKLY_DIGEST_TZ, month: "long" }).format(now);
+  return sameMonth ? `${f(start, false)} to ${f(now, true)}` : `${f(start, true)} to ${f(now, true)}`;
+}
+
+export function buildWeeklyContext(args: {
+  childName: string;
+  age: number | null;
+  thisWeek: RawSignal[];
+  alerted: Set<string>;
+  trusted: Set<string>;
+  now?: Date;
+}): WeeklyContext {
+  const now = args.now ?? new Date();
+  const band = ageBand(args.age);
+  type Agg = { app: string; category: string; sev: number; count: number; first: Date; ctx: HowContext; choices: Set<ChildChoice>; backDay: Date | null };
+  const byKey = new Map<string, Agg>();
+  for (const r of args.thisWeek) {
+    if ((SEV_RANK[r.severity] ?? 0) < 2) continue;
+    const k = `${r.app}|${r.category}`;
+    const ctx = resolveContext(r.meta, r.channel ?? "text", r.app, args.trusted);
+    const choice = resolveChoice(r.meta);
+    const a = byKey.get(k) ?? { app: r.app, category: r.category, sev: 0, count: 0, first: r.occurredAt, ctx, choices: new Set<ChildChoice>(), backDay: null };
+    a.count += 1;
+    a.sev = Math.max(a.sev, SEV_RANK[r.severity] ?? 0);
+    if (r.occurredAt < a.first) a.first = r.occurredAt;
+    if ((PERSONAL_RANK[ctx] ?? 0) > (PERSONAL_RANK[a.ctx] ?? 0)) a.ctx = ctx;
+    if (choice) {
+      a.choices.add(choice);
+      if ((choice === "went_back" || choice === "left_app") && !a.backDay) a.backDay = r.occurredAt;
+    }
+    byKey.set(k, a);
+  }
+  const aggs = [...byKey.values()].sort((x, y) => y.sev - x.sev || y.count - x.count).slice(0, 6);
+  const items = aggs.map((a) => {
+    const chips: string[] = [];
+    const how = HOW_PHRASE[a.ctx];
+    if (a.count <= 1 && INCIDENTAL.has(a.ctx)) chips.push(how.replace(/^Seen /, "Seen once "));
+    else {
+      chips.push(how);
+      chips.push(countPhrase(a.count, "this week"));
+    }
+    if (a.choices.has("went_back") || a.choices.has("left_app")) chips.push("Went back");
+    else if (a.choices.has("continued")) chips.push("Carried on");
+    if (a.choices.has("reported_wrong")) chips.push(CHOICE_PHRASE.reported_wrong);
+    return {
+      category: a.category,
+      app: APP_LABEL.get(a.app) ?? a.app,
+      day: new Intl.DateTimeFormat("en-GB", { timeZone: env.WEEKLY_DIGEST_TZ, weekday: "short" }).format(a.first),
+      chips,
+      alerted: args.alerted.has(`${a.category}`),
+    };
+  });
+  const anyAlert = items.some((i) => i.alerted);
+  const allIncidental = aggs.length > 0 && aggs.every((a) => INCIDENTAL.has(a.ctx));
+  const who = args.childName;
+  const headline = anyAlert ? `A week to check in with ${who}` : `A calm week for ${who}`;
+  const n = items.length;
+  const subParts = [args.age != null ? `Age ${args.age}` : null, n === 0 ? "Nothing came up." : `${n} ${n === 1 ? "thing" : "things"} came up${allIncidental ? (n === 1 ? ", while scrolling" : ", all while scrolling") : ""}.`].filter(Boolean);
+  const back = aggs.find((a) => a.backDay);
+  return {
+    title: "Lighthouse weekly summary",
+    dates: dateRange(now),
+    headline: headline.charAt(0).toUpperCase() + headline.slice(1),
+    subline: subParts.join(" · "),
+    items,
+    reassure: allIncidental ? "Children often come across this without looking for it. No need to raise each one." : null,
+    praise: back?.backDay ? `Praise them for going back on ${weekdayName(back.backDay)}.` : null,
+    askMoment: CHECK_IN_MOMENT[band],
+    askQuestion: CHECK_IN_QUESTION[band],
+    guideUrl: GUIDE_URL,
+  };
+}
+
 /**
  * Send this week's summaries: one email per child device, for every account
  * with a verified email and the weekly switched on. Dedup is the per-DEVICE
@@ -158,6 +254,7 @@ export async function runWeeklyDigests(opts?: { force?: boolean }): Promise<{ se
         id: devices.id,
         name: devices.name,
         assignee: devices.assignee,
+        childAge: devices.childAge,
         pairedAt: devices.pairedAt,
         createdAt: devices.createdAt,
         lastSeenAt: devices.lastSeenAt,
@@ -200,11 +297,20 @@ export async function runWeeklyDigests(opts?: { force?: boolean }): Promise<{ se
         severity: c.severity,
         app: c.app,
         occurredAt: r.occurredAt,
+        channel: r.channel,
+        meta: c.meta,
       };
       let bucket = byDevice.get(r.deviceId);
       if (!bucket) byDevice.set(r.deviceId, (bucket = { thisWeek: [], prevWeek: [] }));
       (r.occurredAt.getTime() >= weekAgo ? bucket.thisWeek : bucket.prevWeek).push(raw);
     }
+
+    const format = await accountFormat(acct.id);
+    const trusted = await trustedScreenApps();
+    const alertRows = await db
+      .select({ deviceId: alertLog.deviceId, category: alertLog.category })
+      .from(alertLog)
+      .where(and(eq(alertLog.accountId, acct.id), eq(alertLog.kind, "instant"), gte(alertLog.createdAt, new Date(weekAgo))));
 
     for (const child of children) {
       try {
@@ -215,7 +321,18 @@ export async function runWeeklyDigests(opts?: { force?: boolean }): Promise<{ se
           prevWeek: byDevice.get(child.id)?.prevWeek ?? [],
           now,
         });
+        if (format === "context") {
+          summary.context = buildWeeklyContext({
+            childName: child.assignee ?? "your child",
+            age: child.childAge,
+            thisWeek: byDevice.get(child.id)?.thisWeek ?? [],
+            alerted: new Set(alertRows.filter((a) => a.deviceId === child.id && a.category).map((a) => a.category!)),
+            trusted,
+            now,
+          });
+        }
         await emailService.sendWeeklyDigest(acct.email, summary);
+        await db.insert(alertLog).values({ deviceId: child.id, accountId: acct.id, kind: "weekly", format });
         // Stamp THIS device only, right after its send, so a later failure
         // for a sibling can't cause this one to go out twice on retry.
         await db.update(devices).set({ weeklyDigestSentAt: now }).where(eq(devices.id, child.id));

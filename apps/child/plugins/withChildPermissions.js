@@ -217,6 +217,8 @@ function copyNativeSources(projectRoot, platformRoot) {
     "ViewOnceWatch.kt",
     "PopupGate.kt",
     "PopupReports.kt",
+    "PauseChoice.kt",
+    "ScreenContext.kt",
     "NotificationCaptureService.kt",
     "ContentAccessibilityService.kt",
     "CaptureBuffer.kt",

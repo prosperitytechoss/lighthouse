@@ -16,7 +16,7 @@ import { accounts, devices } from "../db/schema";
 import { recentEvents } from "../lib/admin-events";
 import { buildOverview } from "../lib/admin-overview";
 import { popupStats } from "../lib/popup-stats";
-import { configSummary, setOcrPopups } from "../lib/app-config";
+import { configSummary, setConfig } from "../lib/app-config";
 import { createConfirmToken } from "../lib/email-confirm";
 import { JOB_NAMES, recentRuns, runJob, type JobName } from "../lib/harvest";
 import { ah, allowRequest, clientIp, publicBaseUrl } from "../lib/http";
@@ -125,9 +125,16 @@ adminRouter.put(
   "/config",
   requireAdmin,
   ah(async (req, res) => {
-    const { ocrPopups } = z.object({ ocrPopups: z.boolean() }).parse(req.body);
-    await setOcrPopups(ocrPopups, req.adminEmail ?? null);
-    logger.info(`[admin] picture text pop-ups ${ocrPopups ? "on" : "off"} by ${req.adminEmail}`);
+    const patch = z
+      .object({
+        ocrPopups: z.boolean().optional(),
+        screenContextApps: z.array(z.string().max(32)).max(30).optional(),
+        screenSignatures: z.record(z.string().max(80), z.record(z.string().max(32), z.array(z.string().max(120)).max(40))).optional(),
+        alertFormat: z.enum(["context", "classic", "ab"]).optional(),
+      })
+      .parse(req.body);
+    await setConfig(patch, req.adminEmail ?? null);
+    logger.info(`[admin] config ${Object.keys(patch).join(", ")} changed by ${req.adminEmail}`);
     res.json(await configSummary());
   }),
 );

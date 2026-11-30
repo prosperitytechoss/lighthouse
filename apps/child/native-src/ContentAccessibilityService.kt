@@ -25,6 +25,10 @@ class ContentAccessibilityService : AccessibilityService() {
     val pkg = ev.packageName?.toString() ?: return
     // Ignore our own windows (incl. the overlay itself), else it self-dismisses.
     if (pkg == packageName) return
+    if (ev.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+      lastScroll[pkg] = System.currentTimeMillis()
+      return
+    }
     if (ev.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) VisionEngine.onForegroundApp(pkg)
     // Auto-clear the protective overlay once the child leaves the blocked app — so
     // it never lingers over the launcher or another app. No trap.
@@ -60,7 +64,10 @@ class ContentAccessibilityService : AccessibilityService() {
     val root = rootInActiveWindow ?: return
     if (LighthouseRegistry.idForPackage(pkg) == "whatsapp") checkViewOnce(root)
     val parts = ArrayList<String>()
-    collectText(root, parts, intArrayOf(0))
+    val typed = HashSet<String>()
+    collectText(root, parts, typed, intArrayOf(0))
+    val screen = ScreenContext.detect(root, pkg)
+    if (BuildConfig.DEBUG) Log.d("LH-screen", "$pkg screen=$screen ids=${ScreenContext.debugIds(root).take(40)}")
     val hits = LighthouseClassifier.classifyAll(parts)
     val best = LighthouseClassifier.best(hits) ?: return
     val blockable = if (OverlayManager.isEnabled()) hits.filter { LighthouseClassifier.shouldBlock(it.second, OverlayManager.threshold()) && !OverlayManager.wasContinued(it.second.matched) } else emptyList()
@@ -70,8 +77,15 @@ class ContentAccessibilityService : AccessibilityService() {
       PauseMemory.claim(applicationContext, pkg, trigger.second, "text")
     val (text, cls) = if (pause && trigger != null) trigger else best
     if (BuildConfig.DEBUG) Log.d("LH-capture", "$pkg: ${LogScrub.scrub(text)}")
-    CaptureBuffer.add(pkg, text, "text", pause)
-    if (pause) block(pkg, cls, "text", blockable.mapNotNull { it.second.matched })
+    val ctx = when {
+      text.trim() in typed -> "search"
+      screen == ScreenContext.SEARCH -> "search"
+      scrolledRecently(pkg) -> "scrolling"
+      else -> "on_screen"
+    }
+    val pauseId = if (pause) PauseChoice.open() else null
+    CaptureBuffer.add(pkg, text, "text", pause, ctx, screen, pauseId)
+    if (pause) block(pkg, cls, "text", blockable.mapNotNull { it.second.matched }, pauseId)
   }
 
   private val passThroughPkgs: Set<String> by lazy {
@@ -91,11 +105,11 @@ class ContentAccessibilityService : AccessibilityService() {
     return pkg in homePkgs || packageManager.getLaunchIntentForPackage(pkg) != null
   }
 
-  fun block(pkg: String, cls: Classification, channel: String, onScreen: List<String> = emptyList()) {
+  fun block(pkg: String, cls: Classification, channel: String, onScreen: List<String> = emptyList(), pauseId: String? = null) {
     blockedPkg = pkg
     val app = LighthouseRegistry.idForPackage(pkg)
     val what = app?.let { PopupReports.Shown(cls.category, cls.severity, it, channel, if (channel == "image") null else Keeper.version()) }
-    OverlayManager.show(applicationContext, what, onScreen) { performGlobalAction(GLOBAL_ACTION_HOME) }
+    OverlayManager.show(applicationContext, what, onScreen, pauseId) { performGlobalAction(GLOBAL_ACTION_HOME) }
   }
 
   private fun checkViewOnce(root: AccessibilityNodeInfo) {
@@ -115,18 +129,19 @@ class ContentAccessibilityService : AccessibilityService() {
     }
   }
 
-  private fun collectText(node: AccessibilityNodeInfo?, parts: MutableList<String>, total: IntArray) {
+  private fun collectText(node: AccessibilityNodeInfo?, parts: MutableList<String>, typed: MutableSet<String>, total: IntArray) {
     if (node == null || total[0] >= MAX_CHARS) return
     if (node.isEditable && (node.isFocused || Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && node.isShowingHintText)) return
     node.text?.let {
       if (it.isNotBlank()) {
         parts.add(it.toString())
+        if (node.isEditable) typed.add(it.toString().trim())
         total[0] += it.length
       }
     }
     for (i in 0 until node.childCount) {
       if (total[0] >= MAX_CHARS) break
-      collectText(node.getChild(i), parts, total)
+      collectText(node.getChild(i), parts, typed, total)
     }
   }
 
@@ -171,6 +186,10 @@ class ContentAccessibilityService : AccessibilityService() {
 
   companion object {
     @Volatile var connected = false
+    private val lastScroll = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private const val SCROLL_WINDOW_MS = 4000L
+
+    fun scrolledRecently(pkg: String): Boolean = System.currentTimeMillis() - (lastScroll[pkg] ?: 0L) < SCROLL_WINDOW_MS
 
     // Lower debounce → the protective overlay reacts quickly (was 1500ms, felt slow).
     private const val DEBOUNCE_MS = 450L

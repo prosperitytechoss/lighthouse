@@ -26,6 +26,13 @@ object LighthouseRegistry {
     "com.android.mms" to "messages",
   )
 
+  private val DISPLAY: Map<String, String> = mapOf(
+    "tiktok" to "TikTok", "instagram" to "Instagram", "chrome" to "Chrome", "snapchat" to "Snapchat", "roblox" to "Roblox",
+    "whatsapp" to "WhatsApp", "x" to "X", "facebook" to "Facebook", "messages" to "Messages",
+  )
+
+  fun displayName(id: String): String = DISPLAY[id] ?: id
+
   /**
    * Parent-set per-app monitoring filter (MONITORED_APPS ids). `null` = all
    * enabled (default / current behavior). When set, only these ids are captured.

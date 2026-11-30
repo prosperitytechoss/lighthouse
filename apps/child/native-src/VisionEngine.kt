@@ -252,14 +252,18 @@ object VisionEngine {
       LighthouseClassifier.shouldBlock(cls, OverlayManager.threshold()) &&
       OverlayManager.canShow(service.applicationContext) &&
       PauseMemory.claim(service.applicationContext, currentPkg, cls, channel)
+    val pauseId = if (pause) PauseChoice.open() else null
     if (pause || last == null || now - last > DEDUPE_MS) {
       recent[key] = now
       meta.put("paused", pause)
-      SignalBuffer.add(SignalUploader.Signal(cls.category, cls.severity, app, SignalUploader.nowIso(), channel, meta))
+      meta.put("ctx", if (channel == "image") (if (ContentAccessibilityService.scrolledRecently(currentPkg)) "scrolling" else "picture") else if (ContentAccessibilityService.scrolledRecently(currentPkg)) "scrolling" else "on_screen")
+      val screen = try { service?.rootInActiveWindow?.let { ScreenContext.detect(it, currentPkg) } } catch (_: Throwable) { null }
+      if (screen != null) meta.put("screen", screen)
+      SignalBuffer.add(SignalUploader.Signal(cls.category, cls.severity, app, SignalUploader.nowIso(), channel, meta), pauseId)
       if (channel == "ocr") textHits++ else imageHits++
       if (BuildConfig.DEBUG) Log.d("LH-vision", "$channel hit ${cls.category}/${cls.severity} in $app")
     }
-    if (pause) service?.block(currentPkg, cls, channel, onScreen)
+    if (pause) service?.block(currentPkg, cls, channel, onScreen, pauseId)
   }
 
   private fun nextInterval(ctx: Context): Long {

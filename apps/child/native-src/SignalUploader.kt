@@ -82,8 +82,14 @@ object SignalUploader {
           .put("imageHits", vs.imageHits)
           .put("lastOcrMs", vs.lastOcrMs)
           .put("lastImageMs", vs.lastImageMs)
-          .put("lastTotalMs", vs.lastTotalMs),
+          .put("lastTotalMs", vs.lastTotalMs)
+          .put("screenMatched", ScreenContext.matched())
+          .put("screenUnmatched", ScreenContext.unmatched()),
       )
+      obj.optJSONObject("engine")?.let { eng ->
+        val h = ScreenContext.healthJson()
+        h.keys().asSequence().take(24).forEach { k -> eng.put("screen:$k", h.optLong(k)) }
+      }
       if (perm.batteryLevel in 0..100) {
         obj.put("batteryLevel", perm.batteryLevel)
         obj.put("batteryCharging", perm.batteryCharging)
@@ -128,6 +134,7 @@ object SignalUploader {
         BackgroundConfig.saveOcrPopups(ctx, o)
         VisionEngine.setOcrPopups(o)
       }
+      if (json.has("screenSignatures")) ScreenContext.setRemote(json.optJSONObject("screenSignatures"))
       if (json.has("alertThreshold")) {
         val t = json.getString("alertThreshold")
         OverlayManager.setThreshold(t)

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import * as api from "../api";
-import { type AppConfig, type KeeperVersion, type PopupPhoneRow, type PopupRow } from "../api";
+import { type AlertFormat, type AppConfig, type KeeperVersion, type PilotRow, type PopupPhoneRow, type PopupRow } from "../api";
 import { type OverviewDevice } from "../DeviceList";
 import { Empty, ErrBanner, Page, Spinner, errMsg, fmtWhen } from "../ui";
 
@@ -52,8 +52,116 @@ function PictureText({ toast }: { toast: (m: string) => void }) {
   );
 }
 
+const SCREEN_APPS: { id: string; name: string }[] = [
+  { id: "instagram", name: "Instagram" },
+  { id: "tiktok", name: "TikTok" },
+  { id: "whatsapp", name: "WhatsApp" },
+  { id: "chrome", name: "Chrome" },
+];
+
+const FORMATS: { id: AlertFormat; name: string; note: string }[] = [
+  { id: "context", name: "New alerts", note: "How it happened, instant only when serious, weekly summary with a check-in" },
+  { id: "classic", name: "Old alerts", note: "One email per flag above the parent's setting" },
+  { id: "ab", name: "Pilot split", note: "Half of families get each, picked by account" },
+];
+
+function AlertSettings({ toast }: { toast: (m: string) => void }) {
+  const [cfg, setCfg] = useState<AppConfig | null>(null);
+  const [sigText, setSigText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    api.getConfig().then((c) => { setCfg(c); setSigText(JSON.stringify(c.screenSignatures ?? {}, null, 2)); }).catch((e) => setErr(errMsg(e, "Settings did not load")));
+  }, []);
+  const save = async (patch: Parameters<typeof api.setConfig>[0], msg: string) => {
+    setBusy(true);
+    setErr("");
+    try {
+      setCfg(await api.setConfig(patch));
+      toast(msg);
+    } catch (e) {
+      setErr(errMsg(e, "Could not save"));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!cfg) return err ? <ErrBanner e={err} /> : <Spinner />;
+  const trusted = new Set(cfg.screenContextApps ?? []);
+  const toggleApp = (id: string) => {
+    const next = new Set(trusted);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    void save({ screenContextApps: [...next] }, next.has(id) ? "Parents now see the screen for this app." : "This app's screen is hidden from parents again.");
+  };
+  const saveSigs = () => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(sigText || "{}");
+    } catch {
+      setErr("The screen map is not valid JSON");
+      return;
+    }
+    void save({ screenSignatures: parsed as AppConfig["screenSignatures"] }, "Screen map saved. Phones pick it up at their next check-in.");
+  };
+  return (
+    <div className="card" style={{ maxWidth: 640 }}>
+      {err && <ErrBanner e={err} />}
+      <b>Alert format</b>
+      <div style={{ display: "flex", flexDirection: "column", gap: 6, margin: "8px 0 16px" }}>
+        {FORMATS.map((f) => (
+          <label key={f.id} style={{ display: "flex", gap: 8, alignItems: "baseline", cursor: "pointer" }}>
+            <input type="radio" name="format" checked={cfg.alertFormat === f.id} disabled={busy} onChange={() => void save({ alertFormat: f.id }, `${f.name} is on.`)} />
+            <span><b>{f.name}</b> <span className="muted">{f.note}</span></span>
+          </label>
+        ))}
+      </div>
+      <b>Show the screen to parents</b>
+      <div className="muted" style={{ margin: "2px 0 8px" }}>Phones always work out the screen (feed, short videos, chat, search). Parents only see it for apps ticked here, once it has proved right.</div>
+      <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginBottom: 16 }}>
+        {SCREEN_APPS.map((a) => (
+          <label key={a.id} style={{ display: "flex", gap: 6, alignItems: "center", cursor: "pointer" }}>
+            <input type="checkbox" checked={trusted.has(a.id)} disabled={busy} onChange={() => toggleApp(a.id)} />
+            {a.name}
+          </label>
+        ))}
+      </div>
+      <b>Screen map</b>
+      <div className="muted" style={{ margin: "2px 0 8px" }}>Extra screen labels by app package, added to the ones built into the app. Use this when an app update renames its screens.</div>
+      <textarea value={sigText} onChange={(e) => setSigText(e.target.value)} rows={6} spellCheck={false} style={{ width: "100%", fontFamily: "ui-monospace, Menlo, monospace", fontSize: 12 }} placeholder='{"com.instagram.android": {"short_video": ["clips_viewer"]}}' />
+      <button className="btn ghost sm" style={{ marginTop: 8 }} disabled={busy} onClick={saveSigs}>Save screen map</button>
+    </div>
+  );
+}
+
+function Pilot({ pilot }: { pilot: Record<string, PilotRow> }) {
+  const rows = Object.entries(pilot);
+  if (rows.length === 0) return <Empty>No alerts sent in the last 30 days.</Empty>;
+  const rate = (r: PilotRow) => (r.useful + r.notUseful ? `${Math.round((r.useful / (r.useful + r.notUseful)) * 100)}% useful` : "no answers yet");
+  return (
+    <div className="card tablewrap">
+      <table className="runs">
+        <thead><tr><th>Format</th><th>Instant alerts</th><th>Weekly summaries</th><th>Useful</th><th>Not useful</th><th>Rate</th></tr></thead>
+        <tbody>
+          {rows.map(([f, r]) => (
+            <tr key={f}>
+              <td><b>{f === "context" ? "New alerts" : f === "classic" ? "Old alerts" : f}</b></td>
+              <td>{r.instant}</td>
+              <td>{r.weekly}</td>
+              <td>{r.useful}</td>
+              <td>{r.notUseful}</td>
+              <td className="muted">{rate(r)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const backRate = (r: PopupRow) => (r.wentBack + r.continued ? `${Math.round((r.wentBack / (r.wentBack + r.continued)) * 100)}%` : "none yet");
+
 function Popups() {
-  const [data, setData] = useState<{ byVersion: PopupRow[]; byPhone: PopupPhoneRow[] } | null>(null);
+  const [data, setData] = useState<{ byVersion: PopupRow[]; byPhone: PopupPhoneRow[]; pilot: Record<string, PilotRow> } | null>(null);
   const [err, setErr] = useState("");
   useEffect(() => {
     api.popupStats(30).then(setData).catch((e) => setErr(errMsg(e, "Pop-up numbers did not load")));
@@ -67,7 +175,7 @@ function Popups() {
       {versions.length === 0 ? <Empty>No pop-ups in the last 30 days.</Empty> : (
         <div className="card tablewrap">
           <table className="runs">
-            <thead><tr><th>Version</th><th>Phones</th><th>Pop-ups</th><th>Per phone per day</th><th>Marked wrong</th><th>Wrong rate</th></tr></thead>
+            <thead><tr><th>Version</th><th>Phones</th><th>Pop-ups</th><th>Per phone per day</th><th>Went back</th><th>Marked wrong</th><th>Wrong rate</th></tr></thead>
             <tbody>
               {versions.map((r) => (
                 <tr key={`${r.engine}|${r.keeperVersion}`}>
@@ -75,6 +183,7 @@ function Popups() {
                   <td>{r.phones}</td>
                   <td>{r.popups}</td>
                   <td>{perDay(r)}</td>
+                  <td className="muted">{backRate(r)}</td>
                   <td>{r.wrong}</td>
                   <td className="muted">{wrongRate(r)}</td>
                 </tr>
@@ -83,6 +192,8 @@ function Popups() {
           </table>
         </div>
       )}
+      <h2>Alerts sent, last 30 days</h2>
+      <Pilot pilot={data.pilot ?? {}} />
       <h2>Pop-ups by phone</h2>
       {data.byPhone.length === 0 ? <Empty>No phone has shown a pop-up in the last 30 days.</Empty> : (
         <div className="card tablewrap">
@@ -205,6 +316,9 @@ export function Keeper({ toast }: { toast: (m: string) => void }) {
 
           <h2>Pop-up settings</h2>
           <PictureText toast={toast} />
+
+          <h2>Alert settings</h2>
+          <AlertSettings toast={toast} />
 
           <Popups />
 

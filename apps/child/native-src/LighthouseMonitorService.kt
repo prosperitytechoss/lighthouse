@@ -27,6 +27,7 @@ class LighthouseMonitorService : Service() {
   @Volatile private var running = false
   private var worker: Thread? = null
   private val pending = ArrayList<SignalUploader.Signal>()
+  private val waiting = ArrayList<CaptureBuffer.Item>()
   private var lastHeartbeat = 0L
 
   override fun onBind(intent: Intent?): IBinder? = null
@@ -71,13 +72,27 @@ class LighthouseMonitorService : Service() {
         val baseUrl = BackgroundConfig.baseUrl(ctx)
         if (token != null && baseUrl != null) {
           // 1. drain native capture buffer → classify on-device
-          for (item in CaptureBuffer.drain()) {
+          waiting.addAll(CaptureBuffer.drain())
+          val readyAt = System.currentTimeMillis()
+          val ready = ArrayList<CaptureBuffer.Item>()
+          val iter = waiting.iterator()
+          while (iter.hasNext()) {
+            val w = iter.next()
+            if (PauseChoice.ready(w.pauseId, readyAt)) {
+              ready.add(w)
+              iter.remove()
+            }
+          }
+          for (item in ready) {
             val app = LighthouseRegistry.idForPackage(item.pkg) ?: continue
             val cls = LighthouseClassifier.classify(item.text) ?: continue
             if (!item.paused && SignalDedupe.seen(item.pkg, cls, item.channel)) continue
             val meta = LighthouseClassifier.baseMeta(cls)
               .put("chars", item.text.length)
               .put("paused", item.paused)
+            item.ctx?.let { meta.put("ctx", it) }
+            item.screen?.let { meta.put("screen", it) }
+            PauseChoice.choice(item.pauseId)?.let { meta.put("choice", it) }
             pending.add(SignalUploader.Signal(cls.category, cls.severity, app, SignalUploader.nowIso(), item.channel, meta))
             if (BuildConfig.DEBUG) Log.d("LH-service", "classified ${cls.category}/${cls.severity} from $app via ${item.channel}")
           }
@@ -104,7 +119,7 @@ class LighthouseMonitorService : Service() {
         if (BuildConfig.DEBUG) Log.d("LH-service", "loop error: ${e.message}")
       }
       val sleepMs = when {
-        pending.isNotEmpty() -> ACTIVE_MS
+        pending.isNotEmpty() || waiting.isNotEmpty() -> ACTIVE_MS
         !pm.isInteractive -> IDLE_SCREEN_OFF_MS
         else -> IDLE_MS
       }

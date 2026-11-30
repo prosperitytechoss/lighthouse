@@ -30,7 +30,26 @@ class NotificationCaptureService : NotificationListenerService() {
       // DEV-ONLY raw-text trace to logcat. BuildConfig.DEBUG is false in release,
       // so this physically cannot ship. Never persisted, never sent.
       if (BuildConfig.DEBUG) Log.d("LH-capture", "$pkg: ${LogScrub.scrub(text)}")
-      CaptureBuffer.add(pkg, text, "notification")
+      CaptureBuffer.add(pkg, text, "notification", ctx = chatContext(sbn.notification, extras))
+    }
+  }
+
+  private fun chatContext(n: Notification?, extras: android.os.Bundle): String {
+    return try {
+      val messages = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+      val isChat = n?.category == Notification.CATEGORY_MESSAGE || (messages != null && messages.isNotEmpty())
+      if (!isChat) return "notification"
+      val self = extras.getCharSequence(Notification.EXTRA_SELF_DISPLAY_NAME)?.toString()
+        ?: (if (android.os.Build.VERSION.SDK_INT >= 28) (extras.getParcelable<android.app.Person>(Notification.EXTRA_MESSAGING_PERSON))?.name?.toString() else null)
+      val last = messages?.lastOrNull() as? android.os.Bundle
+      if (last != null) {
+        val hasSender = last.containsKey("sender") || last.containsKey("sender_person")
+        val sender = last.getCharSequence("sender")?.toString()
+        if (!hasSender || (self != null && sender == self)) return "chat_sent"
+      }
+      if (extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false)) "chat_group" else "chat_private"
+    } catch (_: Throwable) {
+      "notification"
     }
   }
 

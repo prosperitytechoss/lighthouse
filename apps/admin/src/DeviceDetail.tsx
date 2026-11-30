@@ -55,6 +55,20 @@ function ResendConfirmation({ id }: { id: string }) {
   );
 }
 
+const SCREEN_WORDS: Record<string, string> = { feed: "feed", short_video: "short videos", stories: "stories", chat_thread: "chat", search_results: "search", none: "unknown" };
+
+function screenDetail(s: Record<string, unknown>): string {
+  return Object.entries(s)
+    .filter(([k]) => k.startsWith("screen:"))
+    .map(([k, v]) => {
+      const [pkg, label] = k.slice(7).split("|");
+      const app = (pkg ?? "").split(".").slice(-1)[0] ?? pkg;
+      return `${app} ${SCREEN_WORDS[label ?? ""] ?? label} ${String(v)}`;
+    })
+    .slice(0, 12)
+    .join(", ");
+}
+
 export function DeviceDetail({ id }: { id: string }) {
   const [data, setData] = useState<{ device: Detail; events: api.AdminEvent[] } | null>(null);
   const [err, setErr] = useState("");
@@ -106,6 +120,7 @@ export function DeviceDetail({ id }: { id: string }) {
           ["Keeper on phone", s.keeperVersion ? `${n("keeperVersion")}${s.keeperReady === true ? ", ready" : ", not loaded"}, ${n("keeperSource")}` : "unknown"],
           ["Keeper update", s.keeperUpdate ? `${n("keeperUpdate")}, live version ${n("keeperServerVersion")}` : "unknown"],
           ["Keeper checks", `${n("keeperHits")} flagged of ${n("keeperChecks")} texts since the app started`],
+          ["Screen detection", s.screenMatched != null ? `${n("screenMatched")} screens recognised, ${n("screenUnmatched")} not${screenDetail(s) ? `. ${screenDetail(s)}` : ""}` : "not reported, app before 0.6.5"],
           ["App", n("engine")],
         ]} />
       </div>

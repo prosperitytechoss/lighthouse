@@ -27,6 +27,22 @@ export type WeeklySummary = {
   /** 0–2 calmer restatements of alerts the parent already saw live. */
   conversationItems: string[];
   tip: string;
+  context?: WeeklyContext;
+};
+
+export type WeeklyItem = { category: string; app: string; day: string; chips: string[]; alerted: boolean };
+
+export type WeeklyContext = {
+  title: string;
+  dates: string;
+  headline: string;
+  subline: string;
+  items: WeeklyItem[];
+  reassure: string | null;
+  praise: string | null;
+  askMoment: string;
+  askQuestion: string;
+  guideUrl: string;
 };
 
 /** In-app feedback from the child device, relayed to the admin inbox. */
@@ -38,12 +54,23 @@ export type AppFeedback = {
   appVersion: string | null;
 };
 
+export type AlertDetails = {
+  category: string;
+  app: string;
+  how: string;
+  often: string;
+  onPhone: string | null;
+  guide: { steps: string[]; help: { name: string; number: string; note: string }[] };
+  feedback: { useful: string; notUseful: string } | null;
+};
+
 export type UrgentAlert = {
   apps: string[];
   categories: string[];
   deviceName: string;
   /** Whether the child device actually paused the screen (overlay on). */
   blocked: boolean;
+  details?: AlertDetails;
 };
 
 export interface EmailService {
@@ -177,6 +204,53 @@ const urgentHtml = (a: UrgentAlert) => {
   </div>`;
 };
 
+const detailRows = (d: AlertDetails, deviceName: string): [string, string][] =>
+  [
+    ["Phone", deviceName],
+    ["App", d.app],
+    ["How", d.how],
+    ["How often", d.often],
+    ...(d.onPhone ? [["On the phone", d.onPhone] as [string, string]] : []),
+  ];
+
+const detailSubject = (d: AlertDetails) => `Lighthouse: ${d.category} in ${d.app}`;
+
+const PRIVACY_FOOT = "Lighthouse tells you what happened and how, never the words or pictures. The check happened on the phone.";
+
+const detailText = (a: UrgentAlert, d: AlertDetails) =>
+  [
+    `${d.category}`,
+    "",
+    ...detailRows(d, a.deviceName).map(([k, v]) => `${k}: ${v}`),
+    "",
+    "What to do now",
+    ...d.guide.steps.map((step, i) => `${i + 1}. ${step}`),
+    ...(d.guide.help.length ? ["", "Get help", ...d.guide.help.map((h) => `${h.name}: ${h.number} (${h.note})`)] : []),
+    ...(d.feedback ? ["", `Was this alert useful? Yes: ${d.feedback.useful}  No: ${d.feedback.notUseful}`] : []),
+    "",
+    PRIVACY_FOOT,
+  ].join("\n");
+
+export const detailHtml = (a: UrgentAlert, d: AlertDetails) => {
+  const rows = detailRows(d, a.deviceName)
+    .map(([k, v]) => `<tr><td style="padding:6px 12px 6px 0;color:#8E8E93;font-size:14px;white-space:nowrap;vertical-align:top">${escapeHtml(k)}</td><td style="padding:6px 0;font-size:14px;font-weight:600">${escapeHtml(v)}</td></tr>`)
+    .join("");
+  const steps = d.guide.steps.map((step) => `<li style="margin:6px 0">${escapeHtml(step)}</li>`).join("");
+  const help = d.guide.help
+    .map((h) => `<p style="margin:4px 0;font-size:14px"><b>${escapeHtml(h.name)}</b> <a href="tel:${h.number.replace(/\s/g, "")}" style="color:#0E7FA8;text-decoration:none">${escapeHtml(h.number)}</a> <span style="color:#8E8E93">${escapeHtml(h.note)}</span></p>`)
+    .join("");
+  const feedback = d.feedback
+    ? `<p style="margin:20px 0 0;font-size:13px;color:#4A4A4A">Was this alert useful? <a href="${d.feedback.useful}" style="color:#0E7FA8">Yes</a> · <a href="${d.feedback.notUseful}" style="color:#0E7FA8">No</a></p>`
+    : "";
+  return shellHtml(`${escapeHtml(d.category)} in ${escapeHtml(d.app)}`, "#E5484D", `
+    <table style="border-collapse:collapse;margin:0 0 8px">${rows}</table>
+    <h4 style="margin:18px 0 6px;font-size:13px;letter-spacing:0.4px;text-transform:uppercase;color:#8E8E93">What to do now</h4>
+    <ol style="margin:0;padding-left:18px;font-size:14px;line-height:1.45">${steps}</ol>
+    ${help ? `<h4 style="margin:18px 0 6px;font-size:13px;letter-spacing:0.4px;text-transform:uppercase;color:#8E8E93">Get help</h4>${help}` : ""}
+    ${feedback}
+    <p style="color:#8E8E93;font-size:12px;margin:16px 0 0">${PRIVACY_FOOT}</p>`);
+};
+
 // ── Weekly summary (PRD structure: status → glance → conversation → tip → sign-off) ──
 
 // childName may be the fallback "your child" — capitalize where it leads a line.
@@ -275,6 +349,63 @@ function digestHtml(s: WeeklySummary): string {
   </div>`;
 }
 
+const contextSubject = (s: WeeklySummary, c: WeeklyContext) => `${c.headline} (${c.dates})`;
+
+function contextText(s: WeeklySummary, c: WeeklyContext): string {
+  return [
+    c.headline,
+    c.subline,
+    "",
+    ...c.items.map((i) => `${i.category} in ${i.app}, ${i.day}: ${i.chips.join(". ")}${i.alerted ? ". Sent to you as an alert." : ""}`),
+    ...(c.reassure ? ["", c.reassure] : []),
+    "",
+    "One light check-in this week",
+    ...(c.praise ? [c.praise] : []),
+    `Then ask, ${c.askMoment}: "${c.askQuestion}"`,
+    "",
+    `Parent guide: ${c.guideUrl}`,
+    "",
+    "Lighthouse shares what happened, how and how serious it is, never the content itself. Checked on the phone.",
+  ].join("\n");
+}
+
+export function contextHtml(s: WeeklySummary, c: WeeklyContext): string {
+  const chip = (t: string, tone: "blue" | "green" | "grey") => {
+    const bg = tone === "green" ? "#E6F6EC" : tone === "blue" ? "#E8F4FB" : "#F1F2F4";
+    const fg = tone === "green" ? "#1F7A45" : tone === "blue" ? "#0E5E86" : "#4A4A4A";
+    return `<span style="display:inline-block;margin:6px 6px 0 0;padding:4px 10px;border-radius:999px;background:${bg};color:${fg};font-size:12px;font-weight:600">${escapeHtml(t)}</span>`;
+  };
+  const items = c.items
+    .map((i) => {
+      const chips = i.chips.map((t) => chip(t, /went back/i.test(t) ? "green" : /carried on|said lighthouse/i.test(t) ? "grey" : "blue")).join("");
+      const alerted = i.alerted ? chip("Sent to you as an alert", "grey") : "";
+      return `<div style="border:1px solid #E5E7EB;border-radius:12px;padding:12px 14px;margin:0 0 10px">
+        <div style="font-size:15px"><b>${escapeHtml(i.category)}</b> <span style="color:#8E8E93;font-size:13px">in ${escapeHtml(i.app)} · ${escapeHtml(i.day)}</span></div>
+        <div>${chips}${alerted}</div>
+      </div>`;
+    })
+    .join("");
+  const empty = c.items.length === 0 ? `<p style="margin:0 0 10px;font-size:14px">Nothing came up this week.</p>` : "";
+  return `<div style="font-family:system-ui,Arial,sans-serif;max-width:520px;margin:0 auto;color:#1A1A1A">
+    <div style="background:#1CABE2;color:#fff;padding:16px;border-radius:12px 12px 0 0;font-weight:700;display:flex;justify-content:space-between">
+      <span>${escapeHtml(c.title)}</span><span style="font-weight:600;font-size:13px">${escapeHtml(c.dates)}</span>
+    </div>
+    <div style="border:1px solid #E5E7EB;border-top:none;border-radius:0 0 12px 12px;padding:18px">
+      <p style="font-size:22px;font-weight:700;margin:0;color:#0B3B5C">${escapeHtml(c.headline)}</p>
+      <p style="font-size:14px;color:#5A6472;margin:4px 0 16px">${escapeHtml(c.subline)}</p>
+      ${items}${empty}
+      ${c.reassure ? `<p style="font-size:14px;font-weight:600;color:#0B3B5C;margin:6px 0 16px">${escapeHtml(c.reassure)}</p>` : ""}
+      <div style="background:#EEF6FC;border-radius:12px;padding:14px 16px">
+        <p style="margin:0 0 8px;font-size:16px;font-weight:700;color:#0B3B5C">One light check-in this week</p>
+        ${c.praise ? `<p style="margin:0 0 6px;font-size:14px">${escapeHtml(c.praise)}</p>` : ""}
+        <p style="margin:0;font-size:14px"><b>Then ask, ${escapeHtml(c.askMoment)}:</b> "${escapeHtml(c.askQuestion)}"</p>
+      </div>
+      <p style="margin:18px 0 0"><a href="${c.guideUrl}" style="background:#1C6FD1;color:#fff;text-decoration:none;padding:10px 18px;border-radius:999px;font-weight:600;font-size:14px;display:inline-block">See the parent guide</a></p>
+      <p style="color:#8E8E93;font-size:12px;margin:16px 0 0;border-top:1px solid #E5E7EB;padding-top:12px">Lighthouse shares what happened, how and how serious it is, never the content itself. Checked on the phone.</p>
+    </div>
+  </div>`;
+}
+
 function otpText(code: string): string {
   return `Your Lighthouse verification code is ${code}. It expires in 10 minutes. If you didn't request this, you can ignore this email.`;
 }
@@ -292,7 +423,9 @@ class DevEmailService implements EmailService {
   }
   async sendWeeklyDigest(to: string, summary: WeeklySummary): Promise<void> {
     logger.info(
-      `[email:dev] WEEKLY SUMMARY for ${to} — "${weeklySubject(summary)}":\n${digestText(summary)}`,
+      summary.context
+        ? `[email:dev] WEEKLY SUMMARY for ${to}: "${contextSubject(summary, summary.context)}"\n${contextText(summary, summary.context)}`
+        : `[email:dev] WEEKLY SUMMARY for ${to} — "${weeklySubject(summary)}":\n${digestText(summary)}`,
     );
   }
   async sendMagicLink(to: string, url: string): Promise<void> {
@@ -302,7 +435,7 @@ class DevEmailService implements EmailService {
     logger.info(`[email:dev] SETUP CONFIRM for ${to} -> ${url}`);
   }
   async sendUrgentAlert(to: string, alert: UrgentAlert): Promise<void> {
-    logger.info(`[email:dev] URGENT ALERT for ${to}:\n${urgentText(alert)}`);
+    logger.info(`[email:dev] URGENT ALERT for ${to}:\n${alert.details ? detailText(alert, alert.details) : urgentText(alert)}`);
   }
   async sendSilenceAlert(to: string, deviceName: string): Promise<void> {
     logger.info(`[email:dev] SILENCE ALERT for ${to} (${deviceName})`);
@@ -328,6 +461,10 @@ class QueuedEmailService implements EmailService {
       codeHtml("Your Lighthouse password reset code:", code, "Expires in 10 minutes. Didn't request a reset? Ignore this email."));
   }
   async sendWeeklyDigest(to: string, summary: WeeklySummary): Promise<void> {
+    if (summary.context) {
+      await this.send(to, contextSubject(summary, summary.context), contextText(summary, summary.context), contextHtml(summary, summary.context));
+      return;
+    }
     await this.send(to, weeklySubject(summary), digestText(summary), digestHtml(summary));
   }
   async sendMagicLink(to: string, url: string): Promise<void> {
@@ -341,6 +478,10 @@ class QueuedEmailService implements EmailService {
     await this.send(to, CONFIRM_SUBJECT, confirmText(url), confirmHtml(url));
   }
   async sendUrgentAlert(to: string, alert: UrgentAlert): Promise<void> {
+    if (alert.details) {
+      await this.send(to, detailSubject(alert.details), detailText(alert, alert.details), detailHtml(alert, alert.details));
+      return;
+    }
     await this.send(to, ALERT_SUBJECT, urgentText(alert), urgentHtml(alert));
   }
   async sendSilenceAlert(to: string, deviceName: string): Promise<void> {

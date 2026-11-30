@@ -23,6 +23,8 @@ export type RawSignal = {
   severity: string;
   app: string;
   occurredAt: Date;
+  channel?: string;
+  meta?: Record<string, unknown>;
 };
 
 /** A single underlying signal, exposed for episode drill-down. */

@@ -15,15 +15,15 @@ import java.util.concurrent.ConcurrentLinkedQueue
  */
 object CaptureBuffer {
   private const val MAX = 500
-  data class Item(val pkg: String, val text: String, val channel: String, val paused: Boolean = false)
+  data class Item(val pkg: String, val text: String, val channel: String, val paused: Boolean = false, val ctx: String? = null, val screen: String? = null, val pauseId: String? = null)
 
   private val queue = ConcurrentLinkedQueue<Item>()
 
   fun isMonitored(pkg: String): Boolean = LighthouseRegistry.idForPackage(pkg) != null
 
-  fun add(pkg: String, text: String, channel: String = "text", paused: Boolean = false) {
+  fun add(pkg: String, text: String, channel: String = "text", paused: Boolean = false, ctx: String? = null, screen: String? = null, pauseId: String? = null) {
     if (text.isBlank() || !isMonitored(pkg)) return
-    queue.add(Item(pkg, text, channel, paused))
+    queue.add(Item(pkg, text, channel, paused, ctx, screen, pauseId))
     while (queue.size > MAX) queue.poll()
   }
 

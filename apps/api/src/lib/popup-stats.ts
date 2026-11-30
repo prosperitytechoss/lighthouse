@@ -1,7 +1,7 @@
 import { desc, eq, gte } from "drizzle-orm";
 
 import { db } from "../db/client";
-import { accounts, devices, popupReports, signals } from "../db/schema";
+import { accounts, alertLog, devices, popupReports, signals } from "../db/schema";
 import { decryptSignalContent } from "./signal-crypto";
 
 type Row = {
@@ -11,6 +11,8 @@ type Row = {
   wrong: number;
   phoneDays: number;
   phones: number;
+  wentBack: number;
+  continued: number;
 };
 
 type PhoneRow = Row & { deviceId: string; name: string | null; email: string | null };
@@ -45,7 +47,7 @@ export async function popupStats(days: number) {
     const k = `${engine}|${keeperVersion}`;
     let r = versions.get(k);
     if (!r) {
-      r = { engine, keeperVersion, popups: 0, wrong: 0, phoneDays: 0, phones: 0, phoneSet: new Set(), daySet: new Set() };
+      r = { engine, keeperVersion, popups: 0, wrong: 0, phoneDays: 0, phones: 0, wentBack: 0, continued: 0, phoneSet: new Set(), daySet: new Set() };
       versions.set(k, r);
     }
     return r;
@@ -55,7 +57,7 @@ export async function popupStats(days: number) {
     let r = phones.get(k);
     if (!r) {
       const d = devInfo.get(deviceId);
-      r = { deviceId, name: d?.name ?? null, email: d?.email ?? null, engine, keeperVersion, popups: 0, wrong: 0, phoneDays: 0, phones: 1, daySet: new Set() };
+      r = { deviceId, name: d?.name ?? null, email: d?.email ?? null, engine, keeperVersion, popups: 0, wrong: 0, phoneDays: 0, phones: 1, wentBack: 0, continued: 0, daySet: new Set() };
       phones.set(k, r);
     }
     return r;
@@ -79,6 +81,13 @@ export async function popupStats(days: number) {
     if (meta?.paused === true) {
       v.popups += 1;
       p.popups += 1;
+      if (meta?.choice === "went_back" || meta?.choice === "left_app") {
+        v.wentBack += 1;
+        p.wentBack += 1;
+      } else if (meta?.choice === "continued") {
+        v.continued += 1;
+        p.continued += 1;
+      }
     }
   }
 
@@ -97,5 +106,17 @@ export async function popupStats(days: number) {
     .filter((r) => r.popups > 0 || r.wrong > 0)
     .sort((a, b) => b.popups - a.popups);
 
-  return { since: since.toISOString(), days, byVersion, byPhone };
+  const logs = await db
+    .select({ kind: alertLog.kind, format: alertLog.format, feedback: alertLog.feedback })
+    .from(alertLog)
+    .where(gte(alertLog.createdAt, since));
+  const pilot: Record<string, { instant: number; weekly: number; useful: number; notUseful: number }> = {};
+  for (const l of logs) {
+    const f = (pilot[l.format] ??= { instant: 0, weekly: 0, useful: 0, notUseful: 0 });
+    if (l.kind === "instant") f.instant += 1;
+    else f.weekly += 1;
+    if (l.feedback === "useful") f.useful += 1;
+    if (l.feedback === "not_useful") f.notUseful += 1;
+  }
+  return { since: since.toISOString(), days, byVersion, byPhone, pilot };
 }
