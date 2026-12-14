@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import * as api from "../api";
-import { type WrongReportText, type AlertFormat, type AppConfig, type KeeperVersion, type PilotRow, type PopupPhoneRow, type PopupRow } from "../api";
+import { type WrongReportText, type AlertFormat, type AppConfig, type AppStatRow, type KeeperVersion, type PilotRow, type PopupPhoneRow, type PopupRow } from "../api";
 import { type OverviewDevice } from "../DeviceList";
 import { Empty, ErrBanner, Page, Spinner, errMsg, fmtWhen } from "../ui";
 
@@ -175,8 +175,36 @@ function Pilot({ pilot }: { pilot: Record<string, PilotRow> }) {
 
 const backRate = (r: PopupRow) => (r.wentBack + r.continued ? `${Math.round((r.wentBack / (r.wentBack + r.continued)) * 100)}%` : "none yet");
 
+const pct = (n: number, d: number) => (d > 0 ? `${Math.round((n / d) * 100)}%` : "");
+
+function ByApp({ rows }: { rows: AppStatRow[] }) {
+  if (rows.length === 0) return <Empty>No flags in the last 30 days.</Empty>;
+  return (
+    <div className="card tablewrap">
+      <table className="runs">
+        <thead><tr><th>App</th><th>Phones</th><th>Flags</th><th>High</th><th>Pop-ups</th><th>Went back</th><th>Marked wrong</th><th>Wrong rate</th><th>Top categories</th></tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.app} className={r.flags === 0 && r.wrong === 0 ? "muted" : undefined}>
+              <td><b>{r.name}</b></td>
+              <td>{r.phones}</td>
+              <td>{r.flags}</td>
+              <td>{r.high}</td>
+              <td>{r.popups}</td>
+              <td className="muted">{pct(r.wentBack, r.popups)}</td>
+              <td>{r.wrong}</td>
+              <td className="muted">{pct(r.wrong, r.popups)}</td>
+              <td className="muted">{r.categories.map((c) => `${c.category} ${c.count}`).join(", ")}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function Popups() {
-  const [data, setData] = useState<{ byVersion: PopupRow[]; byPhone: PopupPhoneRow[]; pilot: Record<string, PilotRow> } | null>(null);
+  const [data, setData] = useState<{ byVersion: PopupRow[]; byPhone: PopupPhoneRow[]; byApp: AppStatRow[]; pilot: Record<string, PilotRow> } | null>(null);
   const [err, setErr] = useState("");
   useEffect(() => {
     api.popupStats(30).then(setData).catch((e) => setErr(errMsg(e, "Pop-up numbers did not load")));
@@ -207,6 +235,8 @@ function Popups() {
           </table>
         </div>
       )}
+      <h2>By app, last 30 days</h2>
+      <ByApp rows={data.byApp ?? []} />
       <h2>Alerts sent, last 30 days</h2>
       <Pilot pilot={data.pilot ?? {}} />
       <h2>Pop-ups by phone</h2>

@@ -1,3 +1,4 @@
+import { MONITORED_APPS } from "@lighthouse/types";
 import { desc, eq, gte } from "drizzle-orm";
 
 import { db } from "../db/client";
@@ -15,6 +16,19 @@ type Row = {
   continued: number;
 };
 
+type AppRow = {
+  app: string;
+  name: string;
+  phones: number;
+  flags: number;
+  high: number;
+  popups: number;
+  wentBack: number;
+  continued: number;
+  wrong: number;
+  categories: { category: string; count: number }[];
+};
+
 type PhoneRow = Row & { deviceId: string; name: string | null; email: string | null };
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
@@ -30,7 +44,7 @@ export async function popupStats(days: number) {
       .orderBy(desc(signals.occurredAt))
       .limit(100000),
     db
-      .select({ deviceId: popupReports.deviceId, engine: popupReports.engine, keeperVersion: popupReports.keeperVersion })
+      .select({ deviceId: popupReports.deviceId, engine: popupReports.engine, keeperVersion: popupReports.keeperVersion, payload: popupReports.payload })
       .from(popupReports)
       .where(gte(popupReports.occurredAt, since)),
     db
@@ -42,6 +56,18 @@ export async function popupStats(days: number) {
   const versions = new Map<string, Row & { phoneSet: Set<string>; daySet: Set<string> }>();
   const phones = new Map<string, PhoneRow & { daySet: Set<string> }>();
   const devInfo = new Map(devRows.map((d) => [d.id, d]));
+
+  const apps = new Map<string, Omit<AppRow, "phones" | "categories"> & { phoneSet: Set<string>; cats: Map<string, number> }>();
+  const aRow = (app: string) => {
+    let r = apps.get(app);
+    if (!r) {
+      const known = MONITORED_APPS.find((a) => a.id === app);
+      r = { app, name: known?.displayName ?? app, flags: 0, high: 0, popups: 0, wentBack: 0, continued: 0, wrong: 0, phoneSet: new Set(), cats: new Map() };
+      apps.set(app, r);
+    }
+    return r;
+  };
+  for (const a of MONITORED_APPS) aRow(a.id);
 
   const vRow = (engine: string, keeperVersion: string) => {
     const k = `${engine}|${keeperVersion}`;
@@ -65,10 +91,23 @@ export async function popupStats(days: number) {
 
   for (const s of sigRows) {
     let meta: Record<string, unknown> | undefined;
+    let content: { category?: string; severity?: string; app?: string };
     try {
-      meta = decryptSignalContent(s.payload).meta;
+      content = decryptSignalContent(s.payload);
+      meta = (content as { meta?: Record<string, unknown> }).meta;
     } catch {
       continue;
+    }
+    const a = aRow(str(content.app));
+    a.flags += 1;
+    a.phoneSet.add(s.deviceId);
+    if (content.severity === "high") a.high += 1;
+    const cat = str(content.category);
+    a.cats.set(cat, (a.cats.get(cat) ?? 0) + 1);
+    if (meta?.paused === true) {
+      a.popups += 1;
+      if (meta?.choice === "went_back" || meta?.choice === "left_app") a.wentBack += 1;
+      else if (meta?.choice === "continued") a.continued += 1;
     }
     const engine = str(meta?.engine);
     const keeperVersion = str(meta?.modelVersion);
@@ -95,6 +134,11 @@ export async function popupStats(days: number) {
     const engine = str(w.engine);
     const keeperVersion = str(w.keeperVersion);
     vRow(engine, keeperVersion).wrong += 1;
+    try {
+      aRow(str(decryptSignalContent(w.payload).app)).wrong += 1;
+    } catch {
+      aRow("unknown").wrong += 1;
+    }
     pRow(w.deviceId, engine, keeperVersion).wrong += 1;
   }
 
@@ -118,5 +162,12 @@ export async function popupStats(days: number) {
     if (l.feedback === "useful") f.useful += 1;
     if (l.feedback === "not_useful") f.notUseful += 1;
   }
-  return { since: since.toISOString(), days, byVersion, byPhone, pilot };
+  const byApp: AppRow[] = [...apps.values()]
+    .map(({ phoneSet, cats, ...r }) => ({
+      ...r,
+      phones: phoneSet.size,
+      categories: [...cats.entries()].sort((x, y) => y[1] - x[1]).slice(0, 3).map(([category, count]) => ({ category, count })),
+    }))
+    .sort((x, y) => y.flags - x.flags || x.name.localeCompare(y.name));
+  return { since: since.toISOString(), days, byVersion, byPhone, byApp, pilot };
 }
