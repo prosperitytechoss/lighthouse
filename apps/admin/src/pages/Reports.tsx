@@ -37,12 +37,12 @@ function ReportTable({ rows, showPhone }: { rows: WrongReport[]; showPhone: bool
                 <div style={NOWRAP}><b>{r.category ?? "Unknown"}</b>{r.severity ? <span className="muted"> {r.severity}</span> : null}</div>
                 <div className="muted" style={NOWRAP}>{appName(r.app)}, {CHANNEL_WORD[r.channel] ?? r.channel}</div>
               </td>
-              <td>
+              <td style={{ maxWidth: 520, overflowWrap: "anywhere" }}>
                 {r.line ? <span>{r.line}</span> : <span className="muted">No text, sent before 0.6.7</span>}
                 {r.screen.length > 0 && (
                   <details style={{ marginTop: 6 }}>
                     <summary className="muted" style={{ cursor: "pointer" }}>Whole screen, {r.screen.length} {r.screen.length === 1 ? "line" : "lines"}</summary>
-                    <div style={{ whiteSpace: "pre-wrap", fontSize: 13, lineHeight: "20px", marginTop: 6 }}>{r.screen.join("\n")}</div>
+                    <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 13, lineHeight: "20px", marginTop: 6 }}>{r.screen.join("\n")}</div>
                   </details>
                 )}
               </td>
