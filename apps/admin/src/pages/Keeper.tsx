@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import * as api from "../api";
-import { type WrongReportText, type AlertFormat, type AppConfig, type AppStatRow, type KeeperVersion, type PilotRow, type PopupPhoneRow, type PopupRow } from "../api";
+import { type WrongReportText, type AlertFormat, type AppConfig, type AppStatRow, type PopupStats, type KeeperVersion, type PilotRow, type PopupRow } from "../api";
 import { type OverviewDevice } from "../DeviceList";
 import { Empty, ErrBanner, Page, Spinner, errMsg, fmtWhen } from "../ui";
 
@@ -203,17 +203,42 @@ function ByApp({ rows }: { rows: AppStatRow[] }) {
   );
 }
 
+export const appWord = (e: string) => (e === "unknown" ? "Unknown app version" : e.replace("child-", "App "));
+export const keeperWord = (k: string) => (k === "unknown" ? "No Keeper" : `Keeper ${k}`);
+
+export function VersionFilter({ engines, keepers, engine, keeper, onChange }: { engines: string[]; keepers: string[]; engine: string; keeper: string; onChange: (engine: string, keeper: string) => void }) {
+  return (
+    <div className="row wrap" style={{ gap: 8, margin: "0 0 12px", alignItems: "center" }}>
+      <select value={engine} onChange={(e) => onChange(e.target.value, keeper)} style={{ width: "auto", minWidth: 180 }}>
+        <option value="">All app versions</option>
+        {engines.map((v) => <option key={v} value={v}>{appWord(v)}</option>)}
+      </select>
+      <select value={keeper} onChange={(e) => onChange(engine, e.target.value)} style={{ width: "auto", minWidth: 180 }}>
+        <option value="">All Keeper versions</option>
+        {keepers.map((v) => <option key={v} value={v}>{keeperWord(v)}</option>)}
+      </select>
+      {(engine || keeper) && <button className="btn ghost sm" onClick={() => onChange("", "")}>Clear</button>}
+    </div>
+  );
+}
+
 function Popups() {
-  const [data, setData] = useState<{ byVersion: PopupRow[]; byPhone: PopupPhoneRow[]; byApp: AppStatRow[]; pilot: Record<string, PilotRow> } | null>(null);
+  const [data, setData] = useState<PopupStats | null>(null);
+  const [engine, setEngine] = useState("");
+  const [keeper, setKeeper] = useState("");
   const [err, setErr] = useState("");
   useEffect(() => {
-    api.popupStats(30).then(setData).catch((e) => setErr(errMsg(e, "Pop-up numbers did not load")));
-  }, []);
+    let live = true;
+    setErr("");
+    api.popupStats(30, engine, keeper).then((d) => { if (live) setData(d); }).catch((e) => setErr(errMsg(e, "Pop-up numbers did not load")));
+    return () => { live = false; };
+  }, [engine, keeper]);
   if (err) return <ErrBanner e={err} />;
   if (!data) return <Spinner />;
   const versions = data.byVersion.filter((r) => r.popups > 0 || r.wrong > 0 || r.phoneDays > 0);
   return (
     <>
+      <VersionFilter engines={data.options.engines} keepers={data.options.keepers} engine={engine} keeper={keeper} onChange={(e, k) => { setEngine(e); setKeeper(k); }} />
       <h2>Pop-ups by version, last 30 days</h2>
       {versions.length === 0 ? <Empty>No pop-ups in the last 30 days.</Empty> : (
         <div className="card tablewrap">

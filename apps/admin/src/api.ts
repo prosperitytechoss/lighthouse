@@ -159,9 +159,11 @@ export type PopupPhoneRow = PopupRow & { deviceId: string; name: string | null; 
 export type AppStatRow = { app: string; name: string; phones: number; flags: number; high: number; popups: number; wentBack: number; continued: number; wrong: number; categories: { category: string; count: number }[] };
 export type PilotRow = { instant: number; weekly: number; useful: number; notUseful: number };
 export type WrongReport = { id: string; deviceId: string; deviceName: string | null; email: string | null; category: string | null; severity: string | null; app: string | null; channel: string; engine: string | null; keeperVersion: string | null; occurredAt: string; line: string | null; screen: string[] };
-export const wrongReports = (deviceId?: string) => req<{ reports: WrongReport[] }>(`/admin/wrong-reports${deviceId ? `?deviceId=${deviceId}` : ""}`);
-export const popupStats = (days = 30) =>
-  req<{ since: string; days: number; byVersion: PopupRow[]; byPhone: PopupPhoneRow[]; byApp: AppStatRow[]; pilot: Record<string, PilotRow> }>(`/admin/popups?days=${days}`);
+export const wrongReports = (deviceId?: string, limit = 100) => req<{ reports: WrongReport[] }>(`/admin/wrong-reports?${new URLSearchParams({ limit: String(limit), ...(deviceId ? { deviceId } : {}) })}`);
+export type StatOptions = { engines: string[]; keepers: string[] };
+export type PopupStats = { since: string; days: number; options: StatOptions; byVersion: PopupRow[]; byPhone: PopupPhoneRow[]; byApp: AppStatRow[]; pilot: Record<string, PilotRow> };
+export const popupStats = (days = 30, engine = "", keeper = "") =>
+  req<PopupStats>(`/admin/popups?${new URLSearchParams({ days: String(days), ...(engine ? { engine } : {}), ...(keeper ? { keeper } : {}) })}`);
 
 // ── lexicon ──
 export const listTerms = (q: Record<string, string> = {}) =>

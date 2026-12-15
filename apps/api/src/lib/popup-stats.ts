@@ -34,7 +34,7 @@ type PhoneRow = Row & { deviceId: string; name: string | null; email: string | n
 const day = (d: Date) => d.toISOString().slice(0, 10);
 const str = (v: unknown) => (typeof v === "string" && v ? v : "unknown");
 
-export async function popupStats(days: number) {
+export async function popupStats(days: number, filter: { engine?: string; keeper?: string } = {}) {
   const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
   const [sigRows, wrongRows, devRows] = await Promise.all([
     db
@@ -89,6 +89,10 @@ export async function popupStats(days: number) {
     return r;
   };
 
+  const engines = new Set<string>();
+  const keepers = new Set<string>();
+  const keep = (engine: string, keeperVersion: string) => (!filter.engine || engine === filter.engine) && (!filter.keeper || keeperVersion === filter.keeper);
+
   for (const s of sigRows) {
     let meta: Record<string, unknown> | undefined;
     let content: { category?: string; severity?: string; app?: string };
@@ -98,6 +102,11 @@ export async function popupStats(days: number) {
     } catch {
       continue;
     }
+    const engine = str(meta?.engine);
+    const keeperVersion = str(meta?.modelVersion);
+    engines.add(engine);
+    keepers.add(keeperVersion);
+    if (!keep(engine, keeperVersion)) continue;
     const a = aRow(str(content.app));
     a.flags += 1;
     a.phoneSet.add(s.deviceId);
@@ -109,8 +118,6 @@ export async function popupStats(days: number) {
       if (meta?.choice === "went_back" || meta?.choice === "left_app") a.wentBack += 1;
       else if (meta?.choice === "continued") a.continued += 1;
     }
-    const engine = str(meta?.engine);
-    const keeperVersion = str(meta?.modelVersion);
     const v = vRow(engine, keeperVersion);
     const p = pRow(s.deviceId, engine, keeperVersion);
     const d = `${s.deviceId}|${day(s.occurredAt)}`;
@@ -133,6 +140,9 @@ export async function popupStats(days: number) {
   for (const w of wrongRows) {
     const engine = str(w.engine);
     const keeperVersion = str(w.keeperVersion);
+    engines.add(engine);
+    keepers.add(keeperVersion);
+    if (!keep(engine, keeperVersion)) continue;
     vRow(engine, keeperVersion).wrong += 1;
     try {
       aRow(str(decryptSignalContent(w.payload).app)).wrong += 1;
@@ -169,5 +179,7 @@ export async function popupStats(days: number) {
       categories: [...cats.entries()].sort((x, y) => y[1] - x[1]).slice(0, 3).map(([category, count]) => ({ category, count })),
     }))
     .sort((x, y) => y.flags - x.flags || x.name.localeCompare(y.name));
-  return { since: since.toISOString(), days, byVersion, byPhone, byApp, pilot };
+  const newest = (a: string, b: string) => b.localeCompare(a, undefined, { numeric: true });
+  const options = { engines: [...engines].sort(newest), keepers: [...keepers].sort(newest) };
+  return { since: since.toISOString(), days, filter, options, byVersion, byPhone, byApp, pilot };
 }

@@ -181,8 +181,10 @@ adminRouter.get(
   "/popups",
   requireAdmin,
   ah(async (req, res) => {
-    const days = z.coerce.number().int().min(1).max(90).default(30).parse(req.query.days ?? undefined);
-    res.json(await popupStats(days));
+    const q = z
+      .object({ days: z.coerce.number().int().min(1).max(90).default(30), engine: z.string().max(64).optional(), keeper: z.string().max(64).optional() })
+      .parse(req.query);
+    res.json(await popupStats(q.days, { engine: q.engine || undefined, keeper: q.keeper || undefined }));
   }),
 );
 

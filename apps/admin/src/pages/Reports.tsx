@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import * as api from "../api";
 import { type WrongReport } from "../api";
+import { VersionFilter } from "./Keeper";
 import { Empty, ErrBanner, Page, Spinner, errMsg } from "../ui";
 
 const CHANNEL_WORD: Record<string, string> = { text: "screen text", notification: "notification", ocr: "text in a picture", image: "picture" };
@@ -76,11 +77,17 @@ export function Reports() {
   const [rows, setRows] = useState<WrongReport[] | null>(null);
   const [err, setErr] = useState("");
   const [cat, setCat] = useState("all");
+  const [engine, setEngine] = useState("");
+  const [keeper, setKeeper] = useState("");
   const [copied, setCopied] = useState(false);
   useEffect(() => {
-    api.wrongReports().then((r) => setRows(r.reports)).catch((e) => setErr(errMsg(e, "Reports did not load")));
+    api.wrongReports(undefined, 500).then((r) => setRows(r.reports)).catch((e) => setErr(errMsg(e, "Reports did not load")));
   }, []);
-  const shown = rows ? (cat === "all" ? rows : rows.filter((r) => (r.category ?? "?") === cat)) : [];
+  const versioned = (rows ?? []).filter((r) => (!engine || (r.engine ?? "unknown") === engine) && (!keeper || (r.keeperVersion ?? "unknown") === keeper));
+  const shown = cat === "all" ? versioned : versioned.filter((r) => (r.category ?? "?") === cat);
+  const newest = (a: string, b: string) => b.localeCompare(a, undefined, { numeric: true });
+  const engines = [...new Set((rows ?? []).map((r) => r.engine ?? "unknown"))].sort(newest);
+  const keepers = [...new Set((rows ?? []).map((r) => r.keeperVersion ?? "unknown"))].sort(newest);
   const lines = shown.map((r) => r.line).filter((l): l is string => !!l);
   const copy = async () => {
     await navigator.clipboard.writeText(lines.join("\n"));
@@ -91,11 +98,12 @@ export function Reports() {
     <Page title="Wrong flags" blurb="Every time a child tapped This was wrong, newest first." errors={[err]}>
       {!rows ? <Spinner /> : (
         <>
-          <p className="status-line">{summary(rows)}</p>
+          <VersionFilter engines={engines} keepers={keepers} engine={engine} keeper={keeper} onChange={(e, k) => { setEngine(e); setKeeper(k); }} />
+          <p className="status-line">{summary(versioned)}</p>
           <div className="row wrap" style={{ gap: 8, margin: "0 0 12px", alignItems: "center" }}>
             <select value={cat} onChange={(e) => setCat(e.target.value)} style={{ width: "auto", minWidth: 200 }}>
               <option value="all">All categories</option>
-              {tally(rows, (r) => r.category).map(([k, n]) => <option key={k} value={k}>{k} ({n})</option>)}
+              {tally(versioned, (r) => r.category).map(([k, n]) => <option key={k} value={k}>{k} ({n})</option>)}
             </select>
             <button className="btn ghost sm" disabled={lines.length === 0} onClick={() => void copy()}>{copied ? "Copied" : `Copy ${lines.length} ${lines.length === 1 ? "line" : "lines"}`}</button>
           </div>
