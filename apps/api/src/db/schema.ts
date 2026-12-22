@@ -386,6 +386,40 @@ export const keeperModels = pgTable("keeper_models", {
 
 export type KeeperModel = typeof keeperModels.$inferSelect;
 
+export const labelTasks = pgTable(
+  "label_tasks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    batch: text("batch").notNull(),
+    source: text("source").notNull(),
+    ref: text("ref"),
+    lang: text("lang"),
+    payload: text("payload").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    byBatch: index("label_tasks_batch_idx").on(t.batch, t.createdAt),
+    byRef: uniqueIndex("label_tasks_batch_ref_idx").on(t.batch, t.ref),
+  }),
+);
+
+export const labelAnswers = pgTable(
+  "label_answers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => labelTasks.id, { onDelete: "cascade" }),
+    labeler: text("labeler").notNull(),
+    category: text("category").notNull(),
+    level: integer("level").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    byTaskLabeler: uniqueIndex("label_answers_task_labeler_idx").on(t.taskId, t.labeler),
+  }),
+);
+
 export type DatasetSource = typeof datasetSources.$inferSelect;
 export type DatasetExample = typeof datasetExamples.$inferSelect;
 export type NewDatasetExample = typeof datasetExamples.$inferInsert;

@@ -335,3 +335,13 @@ export type DeviceDetail = {
 export const resendConfirmation = (id: string) => req<{ ok: true; alreadyConfirmed?: boolean }>(`/admin/devices/${id}/resend-confirmation`, { method: "POST" });
 export const getDevice = (id: string) => req<{ device: DeviceDetail; events: AdminEvent[] }>(`/admin/devices/${id}`);
 export const listEvents = (limit = 100) => req<{ events: AdminEvent[] }>(`/admin/events?limit=${limit}`);
+export type LabelBatch = { batch: string; total: number; mine: number; two: number };
+export type LabelTask = { id: string; text: string; lang: string | null; source: string; answer?: { category: string; level: number } };
+export type LabelNewItem = { text: string; lang?: string; ref?: string; hint?: Record<string, unknown> };
+export type LabelExportRow = { id: string; ref: string | null; source: string; lang: string | null; text: string; hint: Record<string, unknown> | null; answers: { labeler: string; category: string; level: number; at: string }[] };
+export const labelBatches = () => req<{ batches: LabelBatch[] }>("/admin/labels");
+export const labelNext = (batch: string, back = false) => req<{ task: LabelTask | null }>(`/admin/labels/next?batch=${encodeURIComponent(batch)}${back ? "&back=1" : ""}`);
+export const labelAnswer = (taskId: string, category: string, level: number) => req<{ ok: true }>("/admin/labels/answer", { method: "POST", body: JSON.stringify({ taskId, category, level }) });
+export const labelAdd = (batch: string, source: string, items: LabelNewItem[]) => req<{ added: number }>("/admin/labels/tasks", { method: "POST", body: JSON.stringify({ batch, source, items }) });
+export const labelAddWrongFlags = () => req<{ added: number }>("/admin/labels/wrong-flags", { method: "POST" });
+export const labelExport = (batch: string) => req<{ batch: string; tasks: LabelExportRow[] }>(`/admin/labels/export?batch=${encodeURIComponent(batch)}`);

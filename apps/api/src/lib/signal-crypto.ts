@@ -49,6 +49,14 @@ export function encryptSignalContent(content: SignalContent): string {
   return `${VERSION}:${iv.toString("base64")}:${tag.toString("base64")}:${ciphertext.toString("base64")}`;
 }
 
+export function encryptJson(value: unknown): string {
+  return encryptSignalContent(value as SignalContent);
+}
+
+export function decryptJson<T>(payload: string): T {
+  return decryptSignalContent(payload) as unknown as T;
+}
+
 /** Decrypt an opaque column value back into signal content. Throws if tampered. */
 export function decryptSignalContent(payload: string): SignalContent {
   const parts = payload.split(":");

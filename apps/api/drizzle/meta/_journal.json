@@ -176,6 +176,13 @@
       "when": 1796043839623,
       "tag": "0024_alert_log",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797952993118,
+      "tag": "0025_label_tasks",
+      "breakpoints": true
     }
   ]
 }

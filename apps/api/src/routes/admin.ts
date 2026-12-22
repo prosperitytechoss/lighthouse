@@ -22,6 +22,7 @@ import { createConfirmToken } from "../lib/email-confirm";
 import { JOB_NAMES, recentRuns, runJob, type JobName } from "../lib/harvest";
 import { ah, allowRequest, clientIp, publicBaseUrl } from "../lib/http";
 import { harvestSchedule } from "../lib/jobs";
+import { LABEL_ANSWERS, addTasks, addWrongFlags, batchSummary, exportBatch, lastAnswered, nextTask, saveAnswer } from "../lib/labels";
 import { logger } from "../lib/logger";
 import { queueStats } from "../lib/queue";
 import { runWeeklyDigests } from "../services/digest";
@@ -312,5 +313,70 @@ adminRouter.post(
     const token = (req.header("authorization") ?? "").slice(7);
     await destroyAdminSession(token);
     res.json({ ok: true });
+  }),
+);
+
+const batchName = z.string().trim().min(1).max(60).regex(/^[\w .-]+$/);
+
+adminRouter.get(
+  "/labels",
+  requireAdmin,
+  ah(async (req, res) => {
+    res.json({ batches: await batchSummary(req.adminEmail!) });
+  }),
+);
+
+adminRouter.get(
+  "/labels/next",
+  requireAdmin,
+  ah(async (req, res) => {
+    const q = z.object({ batch: batchName, back: z.coerce.boolean().optional() }).parse(req.query);
+    const task = q.back ? await lastAnswered(q.batch, req.adminEmail!) : await nextTask(q.batch, req.adminEmail!);
+    res.json({ task });
+  }),
+);
+
+adminRouter.post(
+  "/labels/answer",
+  requireAdmin,
+  ah(async (req, res) => {
+    const b = z.object({ taskId: z.string().uuid(), category: z.enum(LABEL_ANSWERS), level: z.number().int().min(0).max(3) }).parse(req.body);
+    await saveAnswer(b.taskId, req.adminEmail!, b.category, b.level);
+    res.json({ ok: true });
+  }),
+);
+
+adminRouter.post(
+  "/labels/tasks",
+  requireAdmin,
+  ah(async (req, res) => {
+    const b = z
+      .object({
+        batch: batchName,
+        source: z.string().trim().min(1).max(60).default("upload"),
+        items: z
+          .array(z.object({ text: z.string().trim().min(1).max(2000), lang: z.string().max(16).optional(), ref: z.string().max(120).optional(), hint: z.record(z.unknown()).optional() }))
+          .min(1)
+          .max(1000),
+      })
+      .parse(req.body);
+    res.json({ added: await addTasks(b.batch, b.source, b.items) });
+  }),
+);
+
+adminRouter.post(
+  "/labels/wrong-flags",
+  requireAdmin,
+  ah(async (_req, res) => {
+    res.json({ added: await addWrongFlags() });
+  }),
+);
+
+adminRouter.get(
+  "/labels/export",
+  requireAdmin,
+  ah(async (req, res) => {
+    const q = z.object({ batch: batchName }).parse(req.query);
+    res.json({ batch: q.batch, tasks: await exportBatch(q.batch) });
   }),
 );
